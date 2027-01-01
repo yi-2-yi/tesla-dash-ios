@@ -1,14 +1,23 @@
-name: iOS Build & Read-Only Tests
+name: iOS Build, Tests & Sideload IPA Release
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  build-and-test:
+  build-and-package-ipa:
     runs-on: macos-15
+    env:
+      IPA_VERSION: v1.0.0
+      IPA_NAME: VoltDash-v1.0.0-unsigned.ipa
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,11 +35,75 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Build Native iOS App (iOS Simulator)
+      - name: Build Native iOS ARM64 Release (.app for Real iPhone)
         run: |
           xcodebuild build \
             -project VoltDash.xcodeproj \
             -scheme VoltDash \
-            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
             -quiet
+
+      - name: Package & Verify Unsigned Sideload IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VoltDash.app"
+          test -d "$APP_PATH"
+          lipo -info "$APP_PATH/VoltDash" | grep -q "arm64"
+          plutil -lint "$APP_PATH/Info.plist"
+
+          rm -rf build/Payload "${IPA_NAME}"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/VoltDash.app
+          rm -rf build/Payload/VoltDash.app/_CodeSignature
+          find build/Payload -name ".DS_Store" -delete
+
+          (cd build && zip -qry "../${IPA_NAME}" Payload)
+          ls -lh "${IPA_NAME}"
+          unzip -l "${IPA_NAME}" | head -n 30
+
+      - name: Upload Unsigned IPA as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoltDash-iOS-Unsigned-IPA
+          path: ${{ env.IPA_NAME }}
+          retention-days: 90
+
+      - name: Publish Sideload IPA to GitHub Releases
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            TAG_NAME="${IPA_VERSION}"
+          fi
+
+          NOTES=$(cat <<'EOF'
+          ## VoltDash — Tesla 纯只读 iOS 仪表盘与全屏地图（未签名侧载版）
+
+          - **四重纯只读保障**：车端密钥锁死 `ROLE_VEHICLE_MONITOR (5)` + 编译期零控车代码 + 传输层 `ReadOnlyFirewall` 白名单 + CAN 硬件静默只听 `ATCSM0`，绝不可修改中控或控车。
+          - **双通道同步**：默认零硬件 Tesla BLE 只读（支持 2026+ Zlib 压缩防 MTU 溢出），可选接入静默蓝牙 CAN 模块读取 60Hz 左右转向灯与盲区预警。
+          - **适用系统**：iOS 17.0+（ARM64 真机，横屏方向盘后 / 竖屏支架自适应，内置全屏 3D Apple MapKit）。
+
+          ### 侧载安装方式
+          下载下方 `VoltDash-v1.0.0-unsigned.ipa`：
+          - **AltStore / SideStore（推荐）**：iPhone 直接下载后点击「分享 → 用 SideStore / AltStore 打开」即可签名安装。
+          - **Sideloadly（Windows / Mac）**：连接 iPhone 后将 `.ipa` 拖入 Sideloadly，输入 Apple ID 点击 Start 安装。
+          - **TrollStore（巨魔）**：直接分享到 TrollStore 永久免签安装。
+          EOF
+          )
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${IPA_NAME}" --clobber
+            gh release edit "$TAG_NAME" --notes "$NOTES"
+          else
+            gh release create "$TAG_NAME" "${IPA_NAME}" \
+              --title "VoltDash ${TAG_NAME} (iOS 侧载只读版)" \
+              --notes "$NOTES"
+          fi
