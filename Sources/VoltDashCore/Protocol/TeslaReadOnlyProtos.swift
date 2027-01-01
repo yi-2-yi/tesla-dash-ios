@@ -167,12 +167,13 @@ public enum TeslaReadOnlyEncoder {
     }
 
     /// Builds an unencrypted `UniversalMessage.RoutableMessage` carrying `SessionInfoRequest`.
+    /// Per Tesla's `vehicle-command` spec, `RoutableMessage.uuid` (field 51) is the 16-byte challenge
+    /// authenticated in `TAG_CHALLENGE` of the vehicle's `SessionInfo` HMAC response.
     public static func encodeSessionInfoRequest(
         domain: TeslaDomain,
         clientPublicKey65: Data,
         challenge16: Data,
-        routingAddress16: Data,
-        uuid16: Data
+        routingAddress16: Data
     ) -> Data {
         var msg = ProtobufWriter()
         // to_destination (6)
@@ -183,13 +184,12 @@ public enum TeslaReadOnlyEncoder {
         msg.writeMessage(tag: 7) { from in
             from.writeBytes(tag: 2, value: routingAddress16)
         }
-        // session_info_request (14)
+        // session_info_request (14): public_key(1) only
         msg.writeMessage(tag: 14) { req in
             req.writeBytes(tag: 1, value: clientPublicKey65)
-            req.writeBytes(tag: 2, value: challenge16)
         }
-        // uuid (51)
-        msg.writeBytes(tag: 51, value: uuid16)
+        // uuid (51) == challenge
+        msg.writeBytes(tag: 51, value: challenge16)
         return msg.data
     }
 

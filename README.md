@@ -41,18 +41,18 @@
 
 ## 直接下载 `.ipa` 侧载安装到 iPhone（支持 iOS 16.0+ / iPhone X）
 
-前往 [GitHub Releases 最新版本](https://github.com/yi-2-yi/tesla-dash-ios/releases/latest) 直接下载自动编译好的真机 ARM64 未签名安装包 `VoltDash-v1.1.1-ios16-unsigned.ipa`（兼容 **iOS 16.0+ 及 iPhone X OLED 屏**）：
+前往 [GitHub Releases 最新版本](https://github.com/yi-2-yi/tesla-dash-ios/releases/latest) 直接下载自动编译好的真机 ARM64 未签名安装包 `VoltDash-v1.1.2-ios16-unsigned.ipa`（兼容 **iOS 16.0+ 及 iPhone X OLED 屏**）：
 
 ### 方式 A：TrollStore 2（iOS 16.0–16.6.1 巨魔强烈推荐，永久免签）
 - 如果你的 iPhone X 处于 iOS 16.0–16.6.1，安装 TrollStore 2 后直接导入 `.ipa` 即可**永久免签运行、无需 7 天续签**，非常适合长期固定在方向盘后做专用 OLED 仪表。
 
 ### 方式 B：SideStore / AltStore（免插线续签）
-1. 在 iPhone Safari 中打开 [Releases 页面](https://github.com/yi-2-yi/tesla-dash-ios/releases/latest) 下载 `VoltDash-v1.1.1-ios16-unsigned.ipa`。
+1. 在 iPhone Safari 中打开 [Releases 页面](https://github.com/yi-2-yi/tesla-dash-ios/releases/latest) 下载 `VoltDash-v1.1.2-ios16-unsigned.ipa`。
 2. 在「文件」App 中点击该 `.ipa`，选择 **共享 → 用 SideStore / AltStore 打开**，等待签名安装完成。
 
 ### 方式 C：Sideloadly（Windows / Mac 一键安装）
 1. 在电脑下载并打开 [Sideloadly](https://sideloadly.io/)，用数据线连接 iPhone。
-2. 将 `VoltDash-v1.1.1-ios16-unsigned.ipa` 拖入窗口，填入你的 Apple ID，点击 **Start** 安装。
+2. 将 `VoltDash-v1.1.2-ios16-unsigned.ipa` 拖入窗口，填入你的 Apple ID，点击 **Start** 安装。
 
 ### 首次打开前（仅 SideStore / AltStore / Sideloadly 签名版需要）
 1. **信任开发者证书**：前往 iPhone **设置 → 通用 → VPN 与设备管理**，点击你的 Apple ID 证书并选择「信任」。

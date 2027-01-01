@@ -16,6 +16,20 @@ final class TeslaProtocolCryptoTests: XCTestCase {
         XCTAssertEqual(name, TeslaCryptoEngine.bleLocalName(forVIN: "5YJ3E1EA7PF000001"))
     }
 
+    func testSessionInfoRequestUsesUuidAsChallenge() throws {
+        let pub = Data([0x04] + Array(repeating: UInt8(0x33), count: 64))
+        let challenge = Data(repeating: 0x5A, count: 16)
+        let routing = Data(repeating: 0x12, count: 16)
+        let wire = TeslaReadOnlyEncoder.encodeSessionInfoRequest(
+            domain: .infotainment,
+            clientPublicKey65: pub,
+            challenge16: challenge,
+            routingAddress16: routing
+        )
+        let decoded = try TeslaReadOnlyDecoder.decodeRoutableMessage(wire)
+        XCTAssertEqual(decoded.uuid, challenge)
+    }
+
     func testBleTwoByteFramingRoundtripWithFragmentation() {
         let payload1 = Data([0x10, 0x20, 0x30, 0x40, 0x50, 0x60])
         let payload2 = Data(repeating: 0xAB, count: 45)

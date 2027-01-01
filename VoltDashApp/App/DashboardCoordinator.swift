@@ -65,8 +65,15 @@ public final class DashboardCoordinator: ObservableObject {
 
     @Published public var blePhase: TeslaBlePhase = .idle
     @Published public var discoveredTeslas: [DiscoveredTeslaPeripheral] = []
+    @Published public var bleNearbyDeviceCount: Int = 0
+    @Published public var blePeripheralConnected: Bool = false
     @Published public var canPhase: CanSilentPhase = .idle
     @Published public var discoveredCanAdapters: [DiscoveredCanAdapter] = []
+
+    public var expectedBleLocalName: String {
+        let clean = savedVIN.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return clean.count == 17 ? TeslaCryptoEngine.bleLocalName(forVIN: clean) : ""
+    }
 
     @Published public var activeMapRoute: MKRoute?
     @Published public var isMapFollowingVehicle: Bool = true
@@ -118,6 +125,14 @@ public final class DashboardCoordinator: ObservableObject {
 
         bleManager.onDiscoveredChange = { [weak self] items in
             self?.discoveredTeslas = items
+        }
+
+        bleManager.onScanStatsChange = { [weak self] totalNearby, _ in
+            self?.bleNearbyDeviceCount = totalNearby
+        }
+
+        bleManager.onConnectionPresenceChange = { [weak self] present in
+            self?.blePeripheralConnected = present
         }
 
         bleManager.onVehicleDataPatch = { [weak self] patch, hz in

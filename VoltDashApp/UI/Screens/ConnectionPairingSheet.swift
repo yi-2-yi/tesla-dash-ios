@@ -66,9 +66,16 @@ public struct ConnectionPairingSheet: View {
             .voltCard(palette, radius: 16)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("17 位车辆 VIN 码")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.inkPrimary)
+                HStack {
+                    Text("17 位车辆 VIN 码")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.inkPrimary)
+                    Spacer()
+                    let vinLen = coordinator.savedVIN.trimmingCharacters(in: .whitespacesAndNewlines).count
+                    Text("\(vinLen) / 17")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(vinLen == 17 ? palette.signalGreen : palette.inkMuted)
+                }
 
                 TextField("例如 LRWYGCFS0PC123456", text: $coordinator.savedVIN)
                     .textInputAutocapitalization(.characters)
@@ -77,13 +84,28 @@ public struct ConnectionPairingSheet: View {
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surfaceSubtle))
 
-                HStack {
-                    Text("状态：\(coordinator.blePhase.label)")
+                if !coordinator.expectedBleLocalName.isEmpty {
+                    Text("目标车辆蓝牙名：\(coordinator.expectedBleLocalName)")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(palette.precisionBlue)
+                }
+
+                HStack(spacing: 8) {
+                    if coordinator.blePhase == .scanning || coordinator.blePhase == .connecting || coordinator.blePhase == .handshaking {
+                        ProgressView()
+                            .scaleEffect(0.75)
+                    }
+                    Text(coordinator.blePhase.label)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.inkSecondary)
-                    Spacer()
-                    Text("指纹 \(coordinator.bleManager.publicKeyFingerprintHex)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                }
+
+                if coordinator.blePhase == .scanning {
+                    Text("已扫描附近蓝牙设备 \(coordinator.bleNearbyDeviceCount) 台 · 识别 Tesla \(coordinator.discoveredTeslas.count) 台")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(palette.inkMuted)
                 }
 
@@ -91,7 +113,7 @@ public struct ConnectionPairingSheet: View {
                     Button {
                         coordinator.bleManager.startScanning(vin: coordinator.savedVIN)
                     } label: {
-                        Label("扫描车辆蓝牙", systemImage: "dot.radiowaves.left.and.right")
+                        Label(coordinator.blePhase == .scanning ? "重新扫描" : "扫描车辆蓝牙", systemImage: "dot.radiowaves.left.and.right")
                             .font(.system(size: 14, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
@@ -100,19 +122,49 @@ public struct ConnectionPairingSheet: View {
                     }
                     .buttonStyle(.plain)
 
-                    if coordinator.blePhase == .awaitingNFCTap || coordinator.blePhase == .connecting {
+                    if coordinator.blePeripheralConnected {
+                        Button {
+                            coordinator.bleManager.disconnect()
+                        } label: {
+                            Text("断开")
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surfaceSubtle))
+                                .foregroundStyle(palette.inkPrimary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                // Clear NFC Read-Only Key Pairing controls once BLE connected
+                if coordinator.blePeripheralConnected && coordinator.blePhase != .streaming {
+                    VStack(spacing: 8) {
                         Button {
                             coordinator.bleManager.sendReadOnlyKeyPairingRequest()
                         } label: {
-                            Text("发送只读配对")
+                            Label("发送只读配对请求（刷实体 NFC 钥匙卡）", systemImage: "wave.3.right")
                                 .font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
                                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.signalGreen))
                                 .foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
+
+                        Button {
+                            coordinator.bleManager.startReadOnlySessionHandshake()
+                        } label: {
+                            Text("我已刷卡确认，立即验证连接")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surfaceSubtle))
+                                .foregroundStyle(palette.inkPrimary)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.top, 4)
                 }
             }
             .padding(16)
@@ -120,7 +172,7 @@ public struct ConnectionPairingSheet: View {
 
             if !coordinator.discoveredTeslas.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("发现附近 Tesla 蓝牙")
+                    Text("发现附近 Tesla 蓝牙（点击连接）")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.inkPrimary)
 
@@ -129,7 +181,7 @@ public struct ConnectionPairingSheet: View {
                             coordinator.bleManager.connect(peripheralID: item.id, vin: coordinator.savedVIN)
                         } label: {
                             HStack {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Text(item.name)
                                             .font(.system(size: 14, weight: .semibold, design: .monospaced))
@@ -142,8 +194,16 @@ public struct ConnectionPairingSheet: View {
                                                 .padding(.vertical, 2)
                                                 .background(Capsule().fill(palette.signalGreen.opacity(0.16)))
                                         }
+                                        if item.alreadySystemConnected {
+                                            Text("系统已连")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(palette.precisionBlue)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Capsule().fill(palette.precisionBlue.opacity(0.16)))
+                                        }
                                     }
-                                    Text("信号 \(item.rssi) dBm")
+                                    Text(item.alreadySystemConnected ? "已由 iOS 蓝牙连接（可直接复用）" : "信号 \(item.rssi) dBm")
                                         .font(.system(size: 12))
                                         .monospacedDigit()
                                         .foregroundStyle(palette.inkSecondary)
@@ -152,6 +212,9 @@ public struct ConnectionPairingSheet: View {
                                 Text("连接")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.precisionBlue)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(palette.precisionBlue.opacity(0.14)))
                             }
                             .padding(.vertical, 6)
                         }

@@ -15,8 +15,8 @@ jobs:
   build-and-package-ipa:
     runs-on: macos-15
     env:
-      IPA_VERSION: v1.1.1
-      IPA_NAME: VoltDash-v1.1.1-ios16-unsigned.ipa
+      IPA_VERSION: v1.1.2
+      IPA_NAME: VoltDash-v1.1.2-ios16-unsigned.ipa
 
     steps:
       - name: Checkout repository
@@ -70,7 +70,7 @@ jobs:
           echo "Verified NSBluetoothAlwaysUsageDescription present (${#BT_DESC} chars)"
           echo "Verified NSLocationWhenInUseUsageDescription present (${#LOC_DESC} chars)"
           test "$MIN_OS" = "16.0"
-          test "$SHORT_VER" = "1.1.1"
+          test "$SHORT_VER" = "1.1.2"
           test -n "$BT_DESC"
           test -n "$LOC_DESC"
 
@@ -102,14 +102,12 @@ jobs:
           fi
 
           NOTES=$(cat <<'EOF'
-          ## VoltDash v1.1.1 — 修复 iOS 16.7 启动闪退（iPhone X OLED 验证版）
+          ## VoltDash v1.1.2 — 实车 Tesla BLE 扫描、刷卡配对与握手全面修复版
 
-          - **关键修复**：修复 XcodeGen 覆写自定义 `Info.plist` 导致 `NSBluetoothAlwaysUsageDescription` / `NSLocationWhenInUseUsageDescription` / `UILaunchScreen` 缺失进而引发 iOS 16.7 TCC 立即闪退的问题；同时将蓝牙与定位改为按需惰性初始化，冷启动零弹窗秒进界面。
-          - **CI 硬校验**：打包前由 `PlistBuddy` 强制校验最终 `.ipa` 内的 `MinimumOSVersion = 16.0`、蓝牙与定位权限文案、横竖屏方向与 SceneManifest。
-          - **四重纯只读保障**：车端密钥锁死 `ROLE_VEHICLE_MONITOR (5)` + 编译期零控车代码 + 传输层 `ReadOnlyFirewall` 白名单 + CAN 硬件静默只听 `ATCSM0`。
-
-          ### 侧载安装（iOS 16.0+ / iPhone X）
-          下载下方 `VoltDash-v1.1.1-ios16-unsigned.ipa` 通过 **Sideloadly / SideStore / AltStore / TrollStore 2** 覆盖安装即可。
+          - **修复扫不到车辆**：移除错误的 `00000211-...` 广播过滤（Tesla 仅广播 `S<16hex>C` 名称与 `0x1122`），并支持通过 `retrieveConnectedPeripherals` 直接拉取已被官方 Tesla 手机钥匙连接的车辆。
+          - **修复配对与握手协议**：对齐官方 `vehicle-command` 规范——等待 RX CCCD 通知订阅完成后再握手、以 `RoutableMessage.uuid` 作为 `SessionInfo` HMAC 挑战值、以裸 `ToVCSECMessage` 发送 `ROLE_VEHICLE_MONITOR (5)` 只读钥匙刷卡配对请求并每 3 秒自动轮询激活。
+          - **修复 iOS BLE 写包分片**：改用真实协商 ATT MTU 串行分包写入，杜绝 Long Write 被车机拒收。
+          - **界面反馈升级**：实时显示计算出的目标蓝牙名（`SxxxxC`）、附近 BLE 扫描计数与「发送只读配对 / 我已刷卡验证」操作按钮。
           EOF
           )
 
