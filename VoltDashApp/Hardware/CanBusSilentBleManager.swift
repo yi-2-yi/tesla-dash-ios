@@ -38,7 +38,7 @@ public enum CanSilentPhase: Equatable {
 @MainActor
 public final class CanBusSilentBleManager: NSObject {
     // Common BLE GATT service UUIDs for OBDLink CX, vLinker MC+, Veepeak BLE+, ELM327 BLE
-    public static let knownServiceUUIDs: [CBUUID] = [
+    nonisolated public static let knownServiceUUIDs: [CBUUID] = [
         CBUUID(string: "FFF0"),
         CBUUID(string: "FFE0"),
         CBUUID(string: "18F0"),
@@ -47,7 +47,8 @@ public final class CanBusSilentBleManager: NSObject {
 
     public let firewall: ReadOnlyFirewall
     private let parser = Elm327SilentParser()
-    private var central: CBCentralManager!
+    private var central: CBCentralManager?
+    private var pendingScanAfterPowerOn = false
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var discovered: [DiscoveredCanAdapter] = []
 
@@ -64,7 +65,13 @@ public final class CanBusSilentBleManager: NSObject {
     public init(firewall: ReadOnlyFirewall) {
         self.firewall = firewall
         super.init()
-        self.central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    private func ensureCentral() -> CBCentralManager {
+        if let central { return central }
+        let mgr = CBCentralManager(delegate: self, queue: .main)
+        self.central = mgr
+        return mgr
     }
 
     public func startScanning() {
@@ -72,16 +79,27 @@ public final class CanBusSilentBleManager: NSObject {
         peripherals.removeAll()
         onDiscoveredChange?([])
 
-        guard central.state == .poweredOn else {
+        let mgr = ensureCentral()
+        switch mgr.state {
+        case .poweredOn:
+            pendingScanAfterPowerOn = false
+            onPhaseChange?(.scanning)
+            mgr.scanForPeripherals(withServices: Self.knownServiceUUIDs, options: nil)
+        case .unknown, .resetting:
+            pendingScanAfterPowerOn = true
+            onPhaseChange?(.scanning)
+        case .unauthorized:
+            pendingScanAfterPowerOn = false
+            onPhaseChange?(.error("请在系统设置中允许 VoltDash 使用蓝牙"))
+        default:
+            pendingScanAfterPowerOn = false
             onPhaseChange?(.error("请开启蓝牙"))
-            return
         }
-        onPhaseChange?(.scanning)
-        central.scanForPeripherals(withServices: Self.knownServiceUUIDs, options: nil)
     }
 
     public func stopScanning() {
-        central.stopScan()
+        pendingScanAfterPowerOn = false
+        central?.stopScan()
     }
 
     public func connect(adapterID: UUID) {
@@ -92,13 +110,13 @@ public final class CanBusSilentBleManager: NSObject {
         activePeripheral = peripheral
         peripheral.delegate = self
         onPhaseChange?(.configuringSilentMode)
-        central.connect(peripheral, options: nil)
+        ensureCentral().connect(peripheral, options: nil)
     }
 
     public func disconnect() {
         parser.reset()
         if let p = activePeripheral {
-            central.cancelPeripheralConnection(p)
+            central?.cancelPeripheralConnection(p)
         }
         activePeripheral = nil
         writeChar = nil
@@ -136,8 +154,17 @@ public final class CanBusSilentBleManager: NSObject {
 
 extension CanBusSilentBleManager: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let state = central.state
         Task { @MainActor in
-            if central.state != .poweredOn {
+            if state == .poweredOn, pendingScanAfterPowerOn {
+                pendingScanAfterPowerOn = false
+                onPhaseChange?(.scanning)
+                central.scanForPeripherals(withServices: Self.knownServiceUUIDs, options: nil)
+            } else if state == .unauthorized {
+                pendingScanAfterPowerOn = false
+                onPhaseChange?(.error("请在系统设置中允许 VoltDash 使用蓝牙"))
+            } else if state != .poweredOn && state != .unknown && state != .resetting {
+                pendingScanAfterPowerOn = false
                 onPhaseChange?(.idle)
             }
         }

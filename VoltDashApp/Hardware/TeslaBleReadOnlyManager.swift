@@ -38,16 +38,17 @@ public enum TeslaBlePhase: Equatable {
 /// 20-second passive Version characteristic keepalive.
 @MainActor
 public final class TeslaBleReadOnlyManager: NSObject {
-    public static let serviceUUID = CBUUID(string: "00000211-b2d1-43f0-9b88-960cebf8b91e")
-    public static let txCharUUID = CBUUID(string: "00000212-b2d1-43f0-9b88-960cebf8b91e")
-    public static let rxCharUUID = CBUUID(string: "00000213-b2d1-43f0-9b88-960cebf8b91e")
-    public static let versionCharUUID = CBUUID(string: "00000214-b2d1-43f0-9b88-960cebf8b91e")
+    nonisolated public static let serviceUUID = CBUUID(string: "00000211-b2d1-43f0-9b88-960cebf8b91e")
+    nonisolated public static let txCharUUID = CBUUID(string: "00000212-b2d1-43f0-9b88-960cebf8b91e")
+    nonisolated public static let rxCharUUID = CBUUID(string: "00000213-b2d1-43f0-9b88-960cebf8b91e")
+    nonisolated public static let versionCharUUID = CBUUID(string: "00000214-b2d1-43f0-9b88-960cebf8b91e")
 
     public let firewall: ReadOnlyFirewall
     private let keyStore: KeychainKeyStore
     private let frameDecoder = TeslaBleFrameDecoder()
 
-    private var central: CBCentralManager!
+    private var central: CBCentralManager?
+    private var pendingScanAfterPowerOn = false
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
     private var activePeripheral: CBPeripheral?
     private var txChar: CBCharacteristic?
@@ -82,7 +83,13 @@ public final class TeslaBleReadOnlyManager: NSObject {
         self.keyStore = keyStore
         super.init()
         self.privateKey = try? keyStore.loadOrCreatePrivateKey()
-        self.central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    private func ensureCentral() -> CBCentralManager {
+        if let central { return central }
+        let mgr = CBCentralManager(delegate: self, queue: .main)
+        self.central = mgr
+        return mgr
     }
 
     public var publicKeyFingerprintHex: String {
@@ -100,19 +107,30 @@ public final class TeslaBleReadOnlyManager: NSObject {
         discoveredPeripherals.removeAll()
         onDiscoveredChange?([])
 
-        guard central.state == .poweredOn else {
+        let mgr = ensureCentral()
+        switch mgr.state {
+        case .poweredOn:
+            pendingScanAfterPowerOn = false
+            onPhaseChange?(.scanning)
+            mgr.scanForPeripherals(
+                withServices: [Self.serviceUUID],
+                options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+            )
+        case .unknown, .resetting:
+            pendingScanAfterPowerOn = true
+            onPhaseChange?(.scanning)
+        case .unauthorized:
+            pendingScanAfterPowerOn = false
+            onPhaseChange?(.error("请在系统设置中允许 VoltDash 使用蓝牙"))
+        default:
+            pendingScanAfterPowerOn = false
             onPhaseChange?(.error("请先在系统设置中开启蓝牙"))
-            return
         }
-        onPhaseChange?(.scanning)
-        central.scanForPeripherals(
-            withServices: [Self.serviceUUID],
-            options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
-        )
     }
 
     public func stopScanning() {
-        central.stopScan()
+        pendingScanAfterPowerOn = false
+        central?.stopScan()
     }
 
     public func connect(peripheralID: UUID, vin: String) {
@@ -126,7 +144,7 @@ public final class TeslaBleReadOnlyManager: NSObject {
         activePeripheral = peripheral
         peripheral.delegate = self
         onPhaseChange?(.connecting)
-        central.connect(peripheral, options: nil)
+        ensureCentral().connect(peripheral, options: nil)
     }
 
     public func disconnect() {
@@ -140,7 +158,7 @@ public final class TeslaBleReadOnlyManager: NSObject {
         pendingRequestHashes.removeAll()
         frameDecoder.reset()
         if let p = activePeripheral {
-            central.cancelPeripheralConnection(p)
+            central?.cancelPeripheralConnection(p)
         }
         activePeripheral = nil
         txChar = nil
@@ -355,8 +373,20 @@ public final class TeslaBleReadOnlyManager: NSObject {
 
 extension TeslaBleReadOnlyManager: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let state = central.state
         Task { @MainActor in
-            if central.state != .poweredOn {
+            if state == .poweredOn, pendingScanAfterPowerOn {
+                pendingScanAfterPowerOn = false
+                onPhaseChange?(.scanning)
+                central.scanForPeripherals(
+                    withServices: [Self.serviceUUID],
+                    options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+                )
+            } else if state == .unauthorized {
+                pendingScanAfterPowerOn = false
+                onPhaseChange?(.error("请在系统设置中允许 VoltDash 使用蓝牙"))
+            } else if state != .poweredOn && state != .unknown && state != .resetting {
+                pendingScanAfterPowerOn = false
                 onPhaseChange?(.idle)
             }
         }

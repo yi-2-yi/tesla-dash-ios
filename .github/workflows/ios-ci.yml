@@ -15,8 +15,8 @@ jobs:
   build-and-package-ipa:
     runs-on: macos-15
     env:
-      IPA_VERSION: v1.1.0
-      IPA_NAME: VoltDash-v1.1.0-ios16-unsigned.ipa
+      IPA_VERSION: v1.1.1
+      IPA_NAME: VoltDash-v1.1.1-ios16-unsigned.ipa
 
     steps:
       - name: Checkout repository
@@ -50,15 +50,29 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=NO \
             -quiet
 
-      - name: Package & Verify Unsigned Sideload IPA (iOS 16.0+ ARM64)
+      - name: Package & Verify Unsigned Sideload IPA (iOS 16.0+ ARM64 + Info.plist Guard)
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VoltDash.app"
+          PLIST="$APP_PATH/Info.plist"
           test -d "$APP_PATH"
           lipo -info "$APP_PATH/VoltDash" | grep -q "arm64"
-          plutil -lint "$APP_PATH/Info.plist"
-          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP_PATH/Info.plist")
-          echo "Verified MinimumOSVersion=${MIN_OS}"
+          plutil -lint "$PLIST"
+
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$PLIST")
+          SHORT_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+          BT_DESC=$(/usr/libexec/PlistBuddy -c "Print :NSBluetoothAlwaysUsageDescription" "$PLIST")
+          LOC_DESC=$(/usr/libexec/PlistBuddy -c "Print :NSLocationWhenInUseUsageDescription" "$PLIST")
+          /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest" "$PLIST" >/dev/null
+          /usr/libexec/PlistBuddy -c "Print :UILaunchScreen" "$PLIST" >/dev/null
+          /usr/libexec/PlistBuddy -c "Print :UISupportedInterfaceOrientations" "$PLIST" >/dev/null
+
+          echo "Verified MinimumOSVersion=${MIN_OS}, ShortVersion=${SHORT_VER}"
+          echo "Verified NSBluetoothAlwaysUsageDescription present (${#BT_DESC} chars)"
+          echo "Verified NSLocationWhenInUseUsageDescription present (${#LOC_DESC} chars)"
           test "$MIN_OS" = "16.0"
+          test "$SHORT_VER" = "1.1.1"
+          test -n "$BT_DESC"
+          test -n "$LOC_DESC"
 
           rm -rf build/Payload "${IPA_NAME}"
           mkdir -p build/Payload
@@ -88,17 +102,14 @@ jobs:
           fi
 
           NOTES=$(cat <<'EOF'
-          ## VoltDash v1.1.0 — Tesla 纯只读 iOS 仪表盘与全屏地图（iOS 16.0+ 侧载版）
+          ## VoltDash v1.1.1 — 修复 iOS 16.7 启动闪退（iPhone X OLED 验证版）
 
-          - **新增 iOS 16.0+ 完整支持（适配 iPhone X OLED 专用仪表）**：完整兼容 iOS 16 / 17 / 18+，原生 `MKMapView` 3D 车头跟随地图与 OLED 纯黑夜行模式。
-          - **四重纯只读保障**：车端密钥锁死 `ROLE_VEHICLE_MONITOR (5)` + 编译期零控车代码 + 传输层 `ReadOnlyFirewall` 白名单 + CAN 硬件静默只听 `ATCSM0`，绝不可修改中控或控车。
-          - **双通道同步**：默认零硬件 Tesla BLE 只读（支持 2026+ Zlib 压缩防 MTU 溢出），可选接入静默蓝牙 CAN 模块读取 60Hz 左右转向灯与盲区预警。
+          - **关键修复**：修复 XcodeGen 覆写自定义 `Info.plist` 导致 `NSBluetoothAlwaysUsageDescription` / `NSLocationWhenInUseUsageDescription` / `UILaunchScreen` 缺失进而引发 iOS 16.7 TCC 立即闪退的问题；同时将蓝牙与定位改为按需惰性初始化，冷启动零弹窗秒进界面。
+          - **CI 硬校验**：打包前由 `PlistBuddy` 强制校验最终 `.ipa` 内的 `MinimumOSVersion = 16.0`、蓝牙与定位权限文案、横竖屏方向与 SceneManifest。
+          - **四重纯只读保障**：车端密钥锁死 `ROLE_VEHICLE_MONITOR (5)` + 编译期零控车代码 + 传输层 `ReadOnlyFirewall` 白名单 + CAN 硬件静默只听 `ATCSM0`。
 
-          ### 侧载安装方式（支持 iPhone X / iOS 16.0+）
-          下载下方 `VoltDash-v1.1.0-ios16-unsigned.ipa`：
-          - **TrollStore 2（iOS 16.0–16.6.1 巨魔强烈推荐）**：下载后直接分享到 TrollStore **永久免签安装**，无需 7 天续签，最适合放车里当固定仪表屏。
-          - **SideStore / AltStore**：iPhone 直接下载后点击「分享 → 用 SideStore / AltStore 打开」签名安装。
-          - **Sideloadly（Windows / Mac）**：连接 iPhone 后将 `.ipa` 拖入 Sideloadly，输入 Apple ID 点击 Start 安装。
+          ### 侧载安装（iOS 16.0+ / iPhone X）
+          下载下方 `VoltDash-v1.1.1-ios16-unsigned.ipa` 通过 **Sideloadly / SideStore / AltStore / TrollStore 2** 覆盖安装即可。
           EOF
           )
 

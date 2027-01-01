@@ -87,9 +87,10 @@ public final class DashboardCoordinator: ObservableObject {
 
     public func bootstrap() {
         startBlinkerClock()
-        locationProvider.requestAndStart()
         if isSimulatorActive {
             simulator.start()
+        } else {
+            locationProvider.requestAndStart()
         }
     }
 
@@ -175,6 +176,7 @@ public final class DashboardCoordinator: ObservableObject {
             simulator.start()
         } else {
             simulator.stop()
+            locationProvider.requestAndStart()
         }
     }
 

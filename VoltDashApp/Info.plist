@@ -17,13 +17,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>VoltDash 仅通过低功耗蓝牙以只读模式（ROLE_VEHICLE_MONITOR / ATCSM0）读取 Tesla 行车速度、电量、转向灯与导航信息，绝不发送任何控车指令。</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>VoltDash 仅通过低功耗蓝牙以只读模式读取 Tesla 车辆信息，绝不发送任何控车指令。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>用于在全屏 3D 地图模式下提供高帧率车头朝向与路线预览，不向车辆中控写入任何数据。</string>
 	<key>UIApplicationSceneManifest</key>
@@ -37,12 +39,19 @@
 		<string>LaunchCanvas</string>
 	</dict>
 	<key>UIRequiresFullScreen</key>
-	<false/>
+	<true/>
 	<key>UIStatusBarHidden</key>
 	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
