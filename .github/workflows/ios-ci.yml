@@ -1,0 +1,36 @@
+name: iOS Build & Read-Only Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero mutating Tesla command encoders exist in source
+        run: |
+          ! grep -rnE "func[[:space:]]+encode(RKE|ClosureMove|Lock|Unlock|Climate|Charge|Media|FlashLights|Honk)" Sources/ VoltDashApp/
+          grep -q "teslaReadOnlyKeyRole: UInt32 = 5" Sources/VoltDashCore/Security/ReadOnlyFirewall.swift
+
+      - name: Run VoltDashCore SwiftPM Unit Tests
+        run: swift test --enable-code-coverage
+
+      - name: Install XcodeGen & Generate VoltDash.xcodeproj
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build Native iOS App (iOS Simulator)
+        run: |
+          xcodebuild build \
+            -project VoltDash.xcodeproj \
+            -scheme VoltDash \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet

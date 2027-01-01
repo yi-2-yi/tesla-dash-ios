@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoltDash — Tesla 只读 iOS 仪表盘交互原型</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root { --background: #0B0C0F; --card: #14151A; --border: rgba(255,255,255,0.10); --foreground: #F5F5F7; --muted-foreground: #A1A1AA; --primary: #3B9EFF; --primary-foreground: #FFFFFF; }
+    * { box-sizing: border-box; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .display-num { letter-spacing: -0.032em; font-variant-numeric: tabular-nums; }
+
+    /* Tesla Cluster Theme Surfaces (Isolated inside the iPhone device viewport) */
+    .dash-dark {
+      --d-canvas: #000000;
+      --d-surface: #141416;
+      --d-elevated: #1C1C1E;
+      --d-subtle: #262629;
+      --d-hairline: rgba(255, 255, 255, 0.085);
+      --d-top-glint: rgba(255, 255, 255, 0.07);
+      --d-ink: #F5F5F7;
+      --d-ink2: #A1A1AA;
+      --d-muted: rgba(255, 255, 255, 0.28);
+      --d-blue: #3B9EFF;
+      --d-green: #22C55E;
+      --d-amber: #FF7833;
+      --d-red: #EF4444;
+      --d-glass: rgba(22, 22, 26, 0.72);
+    }
+    .dash-light {
+      --d-canvas: #F5F5F7;
+      --d-surface: #FFFFFF;
+      --d-elevated: #FFFFFF;
+      --d-subtle: #ECEEF2;
+      --d-hairline: rgba(17, 18, 20, 0.09);
+      --d-top-glint: rgba(255, 255, 255, 0.0);
+      --d-ink: #111214;
+      --d-ink2: #52555E;
+      --d-muted: rgba(17, 18, 20, 0.26);
+      --d-blue: #1D63C6;
+      --d-green: #168A45;
+      --d-amber: #D94E0F;
+      --d-red: #DC2626;
+      --d-glass: rgba(255, 255, 255, 0.78);
+    }
+
+    /* Layer 1: Opaque Content Surface (Zero Liquid Glass on Content) */
+    .v-card {
+      background: var(--d-elevated);
+      border: 1px solid var(--d-hairline);
+      box-shadow: inset 0 1px 0 var(--d-top-glint);
+    }
+
+    /* Layer 2: Floating Chrome ONLY (Dock + Full-Screen Map HUD Pills) */
+    .v-glass {
+      background: var(--d-glass);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid var(--d-hairline);
+    }
+
+    /* Fluid Functionalism 3-Tier Transitions (Zero bounce, never ease-in) */
+    .t-fast { transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), opacity 110ms cubic-bezier(0.22, 1, 0.36, 1), background-color 110ms cubic-bezier(0.22, 1, 0.36, 1), color 110ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .t-mod  { transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1), left 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .t-slow { transition: transform 290ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+
+    /* Mandatory Accessibility Trio */
+    @media (prefers-reduced-transparency: reduce) {
+      .v-glass {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: var(--d-elevated) !important;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .t-fast, .t-mod, .t-slow {
+        transition-duration: 80ms !important;
+      }
+    }
+    @media (prefers-contrast: more) {
+      .dash-dark { --d-hairline: rgba(255, 255, 255, 0.24); --d-ink2: #D4D4D8; }
+      .dash-light { --d-hairline: rgba(17, 18, 20, 0.24); --d-ink2: #27272A; }
+    }
+
+    /* Device Frame Transitions */
+    .phone-frame {
+      transition: max-width 280ms cubic-bezier(0.32, 0.72, 0, 1), aspect-ratio 280ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+  </style>
+</head>
+<body class="bg-[#0B0C0F] text-[#F5F5F7] antialiased m-0 p-4 sm:p-6">
+  <div class="max-w-5xl mx-auto space-y-5">
+
+    <!-- Header & Interactive Controls Bar (Host Theme Adaptive) -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-[var(--foreground)]">VoltDash · Tesla 只读 iOS 仪表盘预览</h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">ROLE_VEHICLE_MONITOR (5) + ATCSM0 硬件只听 · 零控车指令 · 原生 SwiftUI &amp; 3D MapKit 架构</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button id="btnOrient" type="button" class="t-fast px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-90 font-medium cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/></svg>
+          <span id="orientLabel">横屏仪表</span>
+        </button>
+        <button id="btnDashTheme" type="button" class="t-fast px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-90 font-medium cursor-pointer flex items-center gap-1.5">
+          <svg id="themeIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="dashThemeLabel">深色夜行</span>
+        </button>
+        <button id="btnUnit" type="button" class="t-fast px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-90 font-medium tabular cursor-pointer">
+          km/h
+        </button>
+        <button id="btnOpenAudit" type="button" class="t-fast px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-90 font-medium cursor-pointer flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span>只读防火墙审计</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Scenario & Signal Simulation Strip (Controls Simulator Data — Never Writes to Car) -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[var(--muted-foreground)] mr-1 font-medium">模拟场景</span>
+        <button data-scenario="highway" class="scenario-btn t-fast px-2.5 py-1.5 rounded-lg font-medium cursor-pointer">高速 AP 巡航</button>
+        <button data-scenario="lanechange" class="scenario-btn t-fast px-2.5 py-1.5 rounded-lg font-medium cursor-pointer">右变道 + 盲区</button>
+        <button data-scenario="regen" class="scenario-btn t-fast px-2.5 py-1.5 rounded-lg font-medium cursor-pointer">城市动能回收</button>
+        <button data-scenario="charging" class="scenario-btn t-fast px-2.5 py-1.5 rounded-lg font-medium cursor-pointer">超充驻车</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[var(--muted-foreground)] mr-1 font-medium">信号测试</span>
+        <button id="sigLeft" type="button" class="t-fast px-2.5 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer">左转向</button>
+        <button id="sigHazard" type="button" class="t-fast px-2.5 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer">双闪</button>
+        <button id="sigRight" type="button" class="t-fast px-2.5 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer">右转向</button>
+        <button id="sigBlind" type="button" class="t-fast px-2.5 py-1.5 rounded-lg border border-[var(--border)] font-medium cursor-pointer">盲区预警</button>
+      </div>
+    </div>
+
+    <!-- iPhone Interactive Viewport -->
+    <div class="flex justify-center">
+      <div id="phoneShell" class="phone-frame dash-dark w-full max-w-[900px] rounded-[34px] p-2.5 bg-[#1B1B1E] border border-white/10 shadow-2xl">
+        <div id="dashViewport" class="relative w-full h-[460px] rounded-[26px] overflow-hidden select-none flex flex-col" style="background: var(--d-canvas); color: var(--d-ink);">
+
+          <!-- Subtle Peripheral Blind-Spot Edge Strips -->
+          <div id="edgeBlindLeft" class="pointer-events-none absolute inset-y-0 left-0 w-5 z-30 opacity-0 t-fast" style="background: linear-gradient(90deg, rgba(255,120,51,0.42), transparent);"></div>
+          <div id="edgeBlindRight" class="pointer-events-none absolute inset-y-0 right-0 w-5 z-30 opacity-0 t-fast" style="background: linear-gradient(270deg, rgba(239,68,68,0.45), transparent);"></div>
+
+          <!-- Top Turn Signal & Status Rail (Hidden in Full-Screen Map, where floating HUD takes over) -->
+          <header id="topRail" class="relative z-20 flex items-center justify-between px-4 py-2.5 shrink-0">
+            <div class="flex items-center gap-3">
+              <!-- Left Turn Signal Chevron -->
+              <svg id="turnLeftIcon" class="w-7 h-5 t-fast" viewBox="0 0 28 22" fill="currentColor" style="color: var(--d-muted);">
+                <path d="M0 11L14.5 0v6.2H28v9.6H14.5V22L0 11z"/>
+              </svg>
+              <!-- Telltale Icons -->
+              <div class="flex items-center gap-2.5">
+                <svg id="iconLowBeam" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-green);"><path d="M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7h-2V5h2zM3 8.5l5 1.5v1.6L3 10.1V8.5zm0 4.2l5 1.5v1.6l-5-1.5v-1.6zm0 4.2l5 1.5V20l-5-1.5v-1.6z"/></svg>
+                <svg id="iconAP" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--d-blue);"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3.5 10.5h6.3M14.2 10.5h6.3M12 14.2V21"/></svg>
+                <span id="badgeHold" class="hidden px-1.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider" style="background: rgba(239,68,68,0.16); color: var(--d-red);">HOLD</span>
+              </div>
+            </div>
+
+            <!-- Center Source & Read-Only Shield Pill -->
+            <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular" style="background: var(--d-subtle); color: var(--d-ink);">
+                <span class="w-1.5 h-1.5 rounded-full" style="background: var(--d-blue);"></span>
+                <span>BLE+CAN 模拟</span>
+              </div>
+              <button id="shieldPill" type="button" class="t-fast flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer" style="background: var(--d-subtle); color: var(--d-ink2);">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-green);"><path d="M12 2L4 5v6.1c0 5 3.4 9.7 8 10.9 4.6-1.2 8-5.9 8-10.9V5l-8-3zm-1 13.4l-3.2-3.2 1.4-1.4 1.8 1.8 4.4-4.4 1.4 1.4-5.8 5.8z"/></svg>
+                <span>只读锁定</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <span class="text-xs font-medium tabular hidden sm:inline" style="color: var(--d-ink2);">17°C</span>
+              <span id="clockDisplay" class="text-xs font-semibold tabular" style="color: var(--d-ink);">18:24</span>
+              <!-- Right Turn Signal Chevron -->
+              <svg id="turnRightIcon" class="w-7 h-5 t-fast" viewBox="0 0 28 22" fill="currentColor" style="color: var(--d-muted);">
+                <path d="M28 11L13.5 0v6.2H0v9.6h13.5V22L28 11z"/>
+              </svg>
+            </div>
+          </header>
+
+          <!-- Main Content Area: Cluster / Split / Full-Screen Map -->
+          <main id="mainStage" class="relative flex-1 min-h-0 px-3.5 pb-2 flex gap-3 overflow-hidden">
+
+            <!-- Left Column: Speed + PRND + Power/Regen Bar -->
+            <section id="panelSpeed" class="v-card rounded-[20px] p-4 flex flex-col justify-between shrink-0" style="width: 31%;">
+              <!-- PRND + Speed Limit -->
+              <div class="flex items-center justify-between">
+                <div id="gearRail" class="flex items-center gap-3 text-sm font-semibold">
+                  <span data-gear="P">P</span>
+                  <span data-gear="R">R</span>
+                  <span data-gear="N">N</span>
+                  <span data-gear="D">D</span>
+                </div>
+                <div id="speedLimitBox" class="w-9 h-10 rounded-lg flex flex-col items-center justify-center leading-none border-2" style="background: var(--d-surface); border-color: var(--d-ink2);">
+                  <span class="text-[9px] font-bold" style="color: var(--d-ink2);">MAX</span>
+                  <span id="speedLimitVal" class="text-xs font-bold tabular mt-0.5">120</span>
+                </div>
+              </div>
+
+              <!-- Hero Speedometer -->
+              <div class="text-center my-auto py-1">
+                <div id="speedVal" class="display-num text-[82px] leading-none font-medium">112</div>
+                <div id="speedUnitLabel" class="text-xs font-semibold tracking-[0.16em] uppercase mt-1.5" style="color: var(--d-ink2);">KM/H</div>
+              </div>
+
+              <!-- Tesla Bidirectional Power / Regen Micro-Bar -->
+              <div class="space-y-1.5">
+                <div class="relative h-2.5 flex items-center">
+                  <div class="w-full h-1.5 rounded-full" style="background: var(--d-subtle);"></div>
+                  <div id="regenFill" class="absolute h-1.5 rounded-full t-fast" style="background: var(--d-green); right: 68%; width: 0%;"></div>
+                  <div id="driveFill" class="absolute h-1.5 rounded-full t-fast" style="background: var(--d-ink); left: 32%; width: 12%;"></div>
+                  <div class="absolute w-0.5 h-3" style="left: 32%; background: var(--d-ink2); opacity: 0.65;"></div>
+                </div>
+                <div class="flex items-center justify-between text-xs tabular">
+                  <span id="regenLabel" class="font-medium" style="color: var(--d-muted);">REGEN</span>
+                  <span id="powerLabel" class="font-semibold" style="color: var(--d-ink2);">22 kW</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Center Stage: Tesla 3D Road Visualization Canvas -->
+            <section id="panelRoad" class="flex-1 min-w-0 rounded-[20px] relative overflow-hidden" style="background: var(--d-surface); border: 1px solid var(--d-hairline);">
+              <canvas id="roadCanvas" class="w-full h-full block"></canvas>
+              <div id="apBadge" class="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-semibold t-fast" style="background: rgba(59,158,255,0.16); color: var(--d-blue);">
+                Autopilot 辅助驾驶中
+              </div>
+            </section>
+
+            <!-- Right Column: Battery + Synced Navigation + Read-Only Media (Cluster Mode) -->
+            <section id="panelCards" class="flex flex-col gap-2.5 shrink-0" style="width: 31%;">
+              <!-- Battery Card -->
+              <div class="v-card rounded-[18px] p-3.5 space-y-2">
+                <div class="flex items-baseline justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <svg id="battIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-green);"><path d="M16 6H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm4 3v6h1.5a.5.5 0 0 0 .5-.5v-5a.5.5 0 0 0-.5-.5H20z"/></svg>
+                    <span id="socVal" class="text-2xl font-semibold display-num">74%</span>
+                  </div>
+                  <span id="rangeVal" class="text-xs font-medium tabular" style="color: var(--d-ink2);">392 km</span>
+                </div>
+                <div class="relative h-2.5 flex items-center">
+                  <div class="w-full h-2 rounded-md" style="background: var(--d-subtle);"></div>
+                  <div id="socBar" class="absolute left-0 h-2 rounded-md t-mod" style="width: 74%; background: var(--d-green);"></div>
+                  <div class="absolute w-0.5 h-3" style="left: 80%; background: var(--d-ink); opacity: 0.45;"></div>
+                </div>
+                <div id="battFoot" class="flex items-center justify-between text-xs tabular" style="color: var(--d-ink2);">
+                  <span>55.2 / 75.0 kWh</span>
+                  <span style="color: var(--d-muted);">上限 80%</span>
+                </div>
+              </div>
+
+              <!-- Synced Navigation Card (Click -> Full-Screen Map) -->
+              <button id="navCardBtn" type="button" class="v-card rounded-[18px] p-3.5 text-left space-y-2 t-fast cursor-pointer hover:opacity-95">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-blue);"><path d="M12 2L4.5 20.3l.7.7L12 18l6.8 3 .7-.7L12 2z"/></svg>
+                    <span id="navDest" class="text-xs font-semibold truncate">San Francisco Ferry Bldg</span>
+                  </div>
+                  <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--d-ink2);"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 tabular">
+                  <div>
+                    <div id="navEta" class="text-sm font-semibold">34 min</div>
+                    <div class="text-[11px]" style="color: var(--d-ink2);">预计</div>
+                  </div>
+                  <div>
+                    <div id="navDist" class="text-sm font-semibold" style="color: var(--d-ink2);">48.2 km</div>
+                    <div class="text-[11px]" style="color: var(--d-ink2);">距离</div>
+                  </div>
+                  <div>
+                    <div id="navArrSoc" class="text-sm font-semibold" style="color: var(--d-green);">61%</div>
+                    <div class="text-[11px]" style="color: var(--d-ink2);">到达电量</div>
+                  </div>
+                </div>
+              </button>
+
+              <!-- TPMS & Read-Only Media Compact Card -->
+              <div class="v-card rounded-[18px] p-3 flex items-center justify-between gap-2 mt-auto">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background: var(--d-subtle); color: var(--d-blue);">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold truncate">Midnight City</div>
+                    <div class="text-[11px] truncate" style="color: var(--d-ink2);">M83 · 胎压 2.9 BAR</div>
+                  </div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0" style="background: var(--d-subtle); color: var(--d-muted);">只读</span>
+              </div>
+            </section>
+
+            <!-- Interactive 3D Map Panel (Shown in Split & Full-Screen Map Modes) -->
+            <section id="panelMap" class="hidden flex-1 min-w-0 relative rounded-[20px] overflow-hidden" style="border: 1px solid var(--d-hairline);">
+              <canvas id="mapCanvas" class="w-full h-full block"></canvas>
+
+              <!-- Full-Screen Map Floating Frosted HUD (Layer 2 Chrome) -->
+              <div id="fullMapHudTop" class="hidden absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2">
+                <!-- Speed + Gear Pill -->
+                <div class="v-glass rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+                  <span id="hudSpeed" class="text-3xl font-semibold display-num leading-none">112</span>
+                  <div class="leading-tight">
+                    <div id="hudGear" class="text-xs font-bold" style="color: var(--d-blue);">D</div>
+                    <div id="hudUnit" class="text-[11px] font-semibold" style="color: var(--d-ink2);">km/h</div>
+                  </div>
+                  <div class="w-7 h-7 rounded-md border flex items-center justify-center text-xs font-bold tabular ml-1" style="border-color: var(--d-ink2);">
+                    <span id="hudLimit">120</span>
+                  </div>
+                </div>
+
+                <!-- Synchronized Turn Signals Pill -->
+                <div class="v-glass rounded-2xl px-3.5 py-2.5 flex items-center gap-3.5">
+                  <svg id="hudLeftTurn" class="w-5 h-4 t-fast" viewBox="0 0 28 22" fill="currentColor" style="color: var(--d-muted);"><path d="M0 11L14.5 0v6.2H28v9.6H14.5V22L0 11z"/></svg>
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-green);"><path d="M12 2L4 5v6.1c0 5 3.4 9.7 8 10.9 4.6-1.2 8-5.9 8-10.9V5l-8-3z"/></svg>
+                  <svg id="hudRightTurn" class="w-5 h-4 t-fast" viewBox="0 0 28 22" fill="currentColor" style="color: var(--d-muted);"><path d="M28 11L13.5 0v6.2H0v9.6h13.5V22L28 11z"/></svg>
+                </div>
+
+                <!-- Battery + Exit Full-Screen Pill -->
+                <div class="flex items-center gap-2">
+                  <div class="v-glass rounded-2xl px-3 py-2 flex items-center gap-1.5 text-xs font-semibold tabular">
+                    <span class="w-2 h-2 rounded-full" style="background: var(--d-green);"></span>
+                    <span id="hudSoc">74%</span>
+                  </div>
+                  <button id="btnExitFullMap" type="button" class="v-glass rounded-2xl w-9 h-9 flex items-center justify-center cursor-pointer t-fast" title="返回仪表">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Full-Screen Map Bottom Navigation ETA Pill -->
+              <div id="fullMapHudBottom" class="hidden absolute bottom-3 inset-x-3 z-20 flex items-end justify-between gap-2">
+                <div class="v-glass rounded-2xl px-4 py-2.5">
+                  <div id="hudDest" class="text-xs font-semibold">San Francisco Ferry Building</div>
+                  <div class="flex items-center gap-3 text-xs mt-0.5 tabular">
+                    <span id="hudEta" class="font-semibold" style="color: var(--d-blue);">34 分钟</span>
+                    <span id="hudDist" style="color: var(--d-ink2);">48.2 km</span>
+                    <span id="hudArrSoc" class="font-semibold" style="color: var(--d-green);">到达 61%</span>
+                  </div>
+                </div>
+                <button id="btnMapFollow" type="button" class="v-glass rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer flex items-center gap-1.5 t-fast" style="color: var(--d-blue);">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4.5 20.3l.7.7L12 18l6.8 3 .7-.7L12 2z"/></svg>
+                  <span id="mapFollowLabel">3D 车头跟随</span>
+                </button>
+              </div>
+            </section>
+          </main>
+
+          <!-- Floating Bottom Mode Switcher Dock (Layer 2 Frosted Chrome + Drift-Proof Gliding Pill) -->
+          <footer id="bottomDock" class="relative z-20 px-4 pb-2.5 pt-1 flex items-center justify-between shrink-0">
+            <div id="modeTabs" role="tablist" class="v-glass relative inline-flex items-center p-1 rounded-full">
+              <div id="modePill" class="t-mod absolute top-1 bottom-1 rounded-full pointer-events-none" style="background: var(--d-subtle);"></div>
+              <button role="tab" aria-selected="true" data-mode="cluster" class="mode-tab relative z-10 px-3.5 py-1.5 text-xs font-semibold rounded-full cursor-pointer">仪表集群</button>
+              <button role="tab" aria-selected="false" data-mode="split" class="mode-tab relative z-10 px-3.5 py-1.5 text-xs font-semibold rounded-full cursor-pointer">分屏导航</button>
+              <button role="tab" aria-selected="false" data-mode="fullmap" class="mode-tab relative z-10 px-3.5 py-1.5 text-xs font-semibold rounded-full cursor-pointer">全屏地图</button>
+            </div>
+
+            <div class="text-xs tabular hidden sm:flex items-center gap-3" style="color: var(--d-ink2);">
+              <span>BLE 3.2 Hz</span>
+              <span>CAN 60 Hz (ATCSM0)</span>
+            </div>
+          </footer>
+
+          <!-- Read-Only Security Firewall Drawer Overlay inside Phone -->
+          <div id="auditOverlay" class="hidden absolute inset-0 z-40 p-4 flex items-center justify-center" style="background: rgba(0,0,0,0.62); backdrop-filter: blur(8px);">
+            <div class="v-card rounded-2xl w-full max-w-lg max-h-full overflow-y-auto p-4 space-y-3" style="background: var(--d-elevated); color: var(--d-ink);">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" style="color: var(--d-green);"><path d="M12 2L4 5v6.1c0 5 3.4 9.7 8 10.9 4.6-1.2 8-5.9 8-10.9V5l-8-3zm-1 13.4l-3.2-3.2 1.4-1.4 1.8 1.8 4.4-4.4 1.4 1.4-5.8 5.8z"/></svg>
+                  <span class="text-sm font-semibold">四重只读安全防火墙 · 实时验证</span>
+                </div>
+                <button id="btnCloseAudit" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg cursor-pointer" style="background: var(--d-subtle); color: var(--d-ink);">关闭</button>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5 tabular">
+                <div class="rounded-xl p-3" style="background: var(--d-subtle);">
+                  <div id="auditAllowed" class="text-xl font-semibold" style="color: var(--d-green);">142</div>
+                  <div class="text-xs" style="color: var(--d-ink2);">已放行只读帧 (BLE/CAN)</div>
+                </div>
+                <div class="rounded-xl p-3" style="background: var(--d-subtle);">
+                  <div id="auditBlocked" class="text-xl font-semibold" style="color: var(--d-red);">0</div>
+                  <div class="text-xs" style="color: var(--d-ink2);">已拦截非法写/控车尝试</div>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-xs font-medium" style="color: var(--d-ink2);">点击模拟非法控车指令，验证传输层硬拦截：</div>
+                <div class="flex flex-wrap gap-1.5 text-xs">
+                  <button data-attack="VCSEC.RKEAction(UNLOCK)" class="attack-btn px-2.5 py-1.5 rounded-lg font-medium cursor-pointer" style="background: rgba(239,68,68,0.14); color: var(--d-red);">尝试发送解锁</button>
+                  <button data-attack="CarServer.HvacTemp(26°C)" class="attack-btn px-2.5 py-1.5 rounded-lg font-medium cursor-pointer" style="background: rgba(239,68,68,0.14); color: var(--d-red);">尝试更改空调</button>
+                  <button data-attack="CAN TX 3F5 01 00 00" class="attack-btn px-2.5 py-1.5 rounded-lg font-medium cursor-pointer" style="background: rgba(239,68,68,0.14); color: var(--d-red);">尝试注入 CAN 帧</button>
+                  <button data-attack="Pair(ROLE_OWNER=2)" class="attack-btn px-2.5 py-1.5 rounded-lg font-medium cursor-pointer" style="background: rgba(239,68,68,0.14); color: var(--d-red);">尝试申请车主写密钥</button>
+                </div>
+              </div>
+
+              <div id="auditLog" class="rounded-xl p-2.5 font-mono text-xs space-y-1 max-h-28 overflow-y-auto" style="background: var(--d-canvas); color: var(--d-ink2); border: 1px solid var(--d-hairline);">
+                <div>[ALLOW] ROLE_VEHICLE_MONITOR (5) · CarServer.GetVehicleData(DriveState)</div>
+                <div>[ALLOW] ATCSM0 · Hardware CAN Silent Listen-Only active</div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      mode: 'cluster',        // cluster | split | fullmap
+      orientation: 'landscape',
+      dashTheme: 'dark',
+      unit: 'kph',
+      scenario: 'highway',
+      t: 0,
+      blinkerOn: true,
+      manualLeft: null,
+      manualRight: null,
+      manualHazard: false,
+      manualBlind: false,
+      mapFollow: true,
+      allowedCount: 142,
+      blockedCount: 0,
+      speedKph: 112,
+      powerKw: 22,
+      gear: 'D',
+      soc: 74,
+      rangeKm: 392,
+      limitKph: 120,
+      steering: 0,
+      apEngaged: true,
+      lowBeam: true,
+      brake: false,
+      blindLeft: 0,
+      blindRight: 0,
+      leftTurn: false,
+      rightTurn: false,
+      charging: false,
+      etaMin: 34,
+      distKm: 48.2,
+      arrSoc: 61
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // Drift-Proof Sliding Tab Indicator (ResizeObserver + MutationObserver)
+    const modeTabs = $('modeTabs');
+    const modePill = $('modePill');
+    function syncModePill() {
+      const active = modeTabs.querySelector('[aria-selected="true"]');
+      if (!active) return;
+      modePill.style.left = active.offsetLeft + 'px';
+      modePill.style.width = active.offsetWidth + 'px';
+    }
+    new ResizeObserver(syncModePill).observe(modeTabs);
+    new MutationObserver(syncModePill).observe(modeTabs, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+
+    function setMode(mode) {
+      state.mode = mode;
+      modeTabs.querySelectorAll('.mode-tab').forEach(btn => {
+        const sel = btn.dataset.mode === mode;
+        btn.setAttribute('aria-selected', sel ? 'true' : 'false');
+        btn.style.color = sel ? 'var(--d-ink)' : 'var(--d-ink2)';
+      });
+
+      const isPortrait = state.orientation === 'portrait';
+      const topRail = $('topRail');
+      const bottomDock = $('bottomDock');
+      const panelSpeed = $('panelSpeed');
+      const panelRoad = $('panelRoad');
+      const panelCards = $('panelCards');
+      const panelMap = $('panelMap');
+      const mainStage = $('mainStage');
+      const hudTop = $('fullMapHudTop');
+      const hudBottom = $('fullMapHudBottom');
+
+      if (mode === 'fullmap') {
+        topRail.classList.add('hidden');
+        bottomDock.classList.add('hidden');
+        panelSpeed.classList.add('hidden');
+        panelRoad.classList.add('hidden');
+        panelCards.classList.add('hidden');
+        panelMap.classList.remove('hidden');
+        panelMap.style.borderRadius = '0px';
+        panelMap.style.border = 'none';
+        mainStage.className = 'relative flex-1 min-h-0 flex overflow-hidden';
+        hudTop.classList.remove('hidden');
+        hudBottom.classList.remove('hidden');
+      } else {
+        topRail.classList.remove('hidden');
+        bottomDock.classList.remove('hidden');
+        hudTop.classList.add('hidden');
+        hudBottom.classList.add('hidden');
+        panelMap.style.borderRadius = '20px';
+        panelMap.style.border = '1px solid var(--d-hairline)';
+        mainStage.className = isPortrait
+          ? 'relative flex-1 min-h-0 px-3.5 pb-2 flex flex-col gap-2.5 overflow-hidden'
+          : 'relative flex-1 min-h-0 px-3.5 pb-2 flex flex-row gap-3 overflow-hidden';
+
+        if (mode === 'cluster') {
+          panelSpeed.classList.remove('hidden');
+          panelRoad.classList.remove('hidden');
+          panelCards.classList.remove('hidden');
+          panelMap.classList.add('hidden');
+          panelSpeed.style.width = isPortrait ? '100%' : '31%';
+          panelCards.style.width = isPortrait ? '100%' : '31%';
+        } else {
+          panelSpeed.classList.remove('hidden');
+          panelRoad.classList.add('hidden');
+          panelCards.classList.add('hidden');
+          panelMap.classList.remove('hidden');
+          panelSpeed.style.width = isPortrait ? '100%' : '36%';
+        }
+      }
+      requestAnimationFrame(() => { syncModePill(); resizeCanvases(); });
+    }
+
+    modeTabs.querySelectorAll('.mode-tab').forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.mode));
+    });
+    $('navCardBtn').addEventListener('click', () => setMode('fullmap'));
+    $('btnExitFullMap').addEventListener('click', () => setMode('cluster'));
+
+    // Orientation Toggle (Landscape behind wheel vs Portrait dash mount)
+    $('btnOrient').addEventListener('click', () => {
+      state.orientation = state.orientation === 'landscape' ? 'portrait' : 'landscape';
+      const isP = state.orientation === 'portrait';
+      $('phoneShell').style.maxWidth = isP ? '390px' : '900px';
+      $('dashViewport').style.height = isP ? '680px' : '460px';
+      $('orientLabel').textContent = isP ? '竖屏支架' : '横屏仪表';
+      setMode(state.mode);
+    });
+
+    // Dark / Light Cluster Theme Toggle
+    $('btnDashTheme').addEventListener('click', () => {
+      state.dashTheme = state.dashTheme === 'dark' ? 'light' : 'dark';
+      const shell = $('phoneShell');
+      shell.classList.toggle('dash-dark', state.dashTheme === 'dark');
+      shell.classList.toggle('dash-light', state.dashTheme === 'light');
+      $('dashThemeLabel').textContent = state.dashTheme === 'dark' ? '深色夜行' : '日间纯白';
+      $('themeIcon').innerHTML = state.dashTheme === 'dark'
+        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+        : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+    });
+
+    // Speed Unit Toggle
+    $('btnUnit').addEventListener('click', () => {
+      state.unit = state.unit === 'kph' ? 'mph' : 'kph';
+      $('btnUnit').textContent = state.unit === 'kph' ? 'km/h' : 'mph';
+    });
+
+    // Map Follow Toggle
+    $('btnMapFollow').addEventListener('click', () => {
+      state.mapFollow = !state.mapFollow;
+      $('mapFollowLabel').textContent = state.mapFollow ? '3D 车头跟随' : '全程总览';
+    });
+
+    // Scenario Presets
+    function updateScenarioButtons() {
+      document.querySelectorAll('.scenario-btn').forEach(b => {
+        const active = b.dataset.scenario === state.scenario;
+        b.style.background = active ? 'var(--primary)' : 'transparent';
+        b.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+      });
+    }
+    document.querySelectorAll('.scenario-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.scenario = b.dataset.scenario;
+        state.manualLeft = null;
+        state.manualRight = null;
+        state.manualHazard = false;
+        state.manualBlind = false;
+        updateScenarioButtons();
+      });
+    });
+    updateScenarioButtons();
+
+    // Signal Tests
+    $('sigLeft').addEventListener('click', () => {
+      state.manualHazard = false;
+      state.manualLeft = !(state.manualLeft === true);
+      if (state.manualLeft) state.manualRight = false;
+    });
+    $('sigRight').addEventListener('click', () => {
+      state.manualHazard = false;
+      state.manualRight = !(state.manualRight === true);
+      if (state.manualRight) state.manualLeft = false;
+    });
+    $('sigHazard').addEventListener('click', () => {
+      state.manualHazard = !state.manualHazard;
+      if (state.manualHazard) { state.manualLeft = null; state.manualRight = null; }
+    });
+    $('sigBlind').addEventListener('click', () => {
+      state.manualBlind = !state.manualBlind;
+    });
+
+    // Read-Only Firewall Audit Drawer
+    function openAudit() { $('auditOverlay').classList.remove('hidden'); }
+    function closeAudit() { $('auditOverlay').classList.add('hidden'); }
+    $('shieldPill').addEventListener('click', openAudit);
+    $('btnOpenAudit').addEventListener('click', openAudit);
+    $('btnCloseAudit').addEventListener('click', closeAudit);
+
+    document.querySelectorAll('.attack-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.blockedCount += 1;
+        $('auditBlocked').textContent = String(state.blockedCount);
+        const log = $('auditLog');
+        const line = document.createElement('div');
+        line.style.color = 'var(--d-red)';
+        line.textContent = `[BLOCKED] ReadOnlyViolationError: ${btn.dataset.attack} rejected before BLE write`;
+        log.prepend(line);
+      });
+    });
+
+    // 1.4 Hz Automotive Turn Signal Clock
+    setInterval(() => { state.blinkerOn = !state.blinkerOn; }, 360);
+
+    // Periodic Allowed Read Counter Tick
+    setInterval(() => {
+      state.allowedCount += 3;
+      $('auditAllowed').textContent = String(state.allowedCount);
+      const now = new Date();
+      $('clockDisplay').textContent = now.toTimeString().slice(0, 5);
+    }, 1000);
+
+    // Canvas Sizing
+    const roadCanvas = $('roadCanvas');
+    const mapCanvas = $('mapCanvas');
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      [roadCanvas, mapCanvas].forEach(c => {
+        const rect = c.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          c.width = Math.round(rect.width * dpr);
+          c.height = Math.round(rect.height * dpr);
+          const ctx = c.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      });
+    }
+    window.addEventListener('resize', resizeCanvases);
+    window.addEventListener('themechange', () => { drawRoad(); drawMap(); });
+
+    function cssVar(name) {
+      return getComputedStyle($('phoneShell')).getPropertyValue(name).trim();
+    }
+
+    function stepTelemetry(dt) {
+      state.t += dt;
+      const t = state.t;
+
+      if (state.scenario === 'highway') {
+        state.gear = 'D';
+        state.speedKph = 112 + Math.sin(t * 0.55) * 5;
+        state.powerKw = 22 + Math.sin(t * 1.1) * 14;
+        state.limitKph = 120;
+        state.apEngaged = true;
+        state.lowBeam = true;
+        state.brake = false;
+        state.steering = Math.sin(t * 0.45) * 5;
+        state.blindLeft = 0;
+        state.blindRight = 0;
+        state.leftTurn = Math.floor(t) % 12 >= 9;
+        state.rightTurn = false;
+        state.charging = false;
+        state.soc = 74;
+        state.rangeKm = 392;
+      } else if (state.scenario === 'lanechange') {
+        state.gear = 'D';
+        state.speedKph = 96 + Math.cos(t * 0.7) * 7;
+        state.powerKw = 54 + Math.sin(t * 1.3) * 28;
+        state.limitKph = 100;
+        state.apEngaged = false;
+        state.lowBeam = true;
+        state.brake = false;
+        state.steering = 16 + Math.sin(t * 0.9) * 5;
+        state.blindLeft = 0;
+        state.blindRight = 2;
+        state.leftTurn = false;
+        state.rightTurn = true;
+        state.charging = false;
+        state.soc = 68;
+        state.rangeKm = 360;
+      } else if (state.scenario === 'regen') {
+        state.gear = 'D';
+        const wave = Math.sin(t * 0.75);
+        state.speedKph = Math.max(0, 44 + wave * 30);
+        state.powerKw = wave < 0 ? -50 * Math.abs(wave) : 60 * wave;
+        state.limitKph = 60;
+        state.apEngaged = false;
+        state.lowBeam = false;
+        state.brake = wave < -0.76;
+        state.steering = Math.sin(t * 0.6) * 22;
+        state.blindLeft = 0;
+        state.blindRight = 0;
+        state.leftTurn = Math.floor(t) % 9 < 4;
+        state.rightTurn = false;
+        state.charging = false;
+        state.soc = 58;
+        state.rangeKm = 307;
+      } else {
+        state.gear = 'P';
+        state.speedKph = 0;
+        state.powerKw = 0;
+        state.limitKph = null;
+        state.apEngaged = false;
+        state.lowBeam = false;
+        state.brake = false;
+        state.steering = 0;
+        state.blindLeft = 0;
+        state.blindRight = 0;
+        state.leftTurn = false;
+        state.rightTurn = false;
+        state.charging = true;
+        state.soc = Math.min(80, 52 + (t * 0.4) % 28);
+        state.rangeKm = state.soc * 5.3;
+      }
+
+      if (state.manualHazard) { state.leftTurn = true; state.rightTurn = true; }
+      else {
+        if (state.manualLeft !== null) state.leftTurn = state.manualLeft;
+        if (state.manualRight !== null) state.rightTurn = state.manualRight;
+      }
+      if (state.manualBlind) { state.blindLeft = 1; state.blindRight = 2; }
+    }
+
+    function updateDOM() {
+      const mul = state.unit === 'kph' ? 1 : 0.621371;
+      const distLbl = state.unit === 'kph' ? 'km' : 'mi';
+      const unitLbl = state.unit === 'kph' ? 'KM/H' : 'MPH';
+      const spd = Math.round(state.speedKph * mul);
+
+      $('speedVal').textContent = spd;
+      $('speedUnitLabel').textContent = unitLbl;
+      $('hudSpeed').textContent = spd;
+      $('hudUnit').textContent = state.unit === 'kph' ? 'km/h' : 'mph';
+      $('hudGear').textContent = state.gear;
+
+      // PRND highlight
+      $('gearRail').querySelectorAll('span').forEach(el => {
+        const active = el.dataset.gear === state.gear;
+        el.style.color = active ? 'var(--d-ink)' : 'var(--d-muted)';
+        el.style.fontWeight = active ? '700' : '500';
+      });
+
+      // Speed limit
+      if (state.limitKph) {
+        $('speedLimitBox').classList.remove('hidden');
+        const lim = Math.round(state.limitKph * mul);
+        $('speedLimitVal').textContent = lim;
+        $('hudLimit').textContent = lim;
+      } else {
+        $('speedLimitBox').classList.add('hidden');
+      }
+
+      // Power / Regen bar (32% regen left, 68% drive right)
+      const regenFrac = Math.min(1, Math.max(0, -state.powerKw / 65));
+      const driveFrac = Math.min(1, Math.max(0, state.powerKw / 220));
+      $('regenFill').style.width = (regenFrac * 32).toFixed(1) + '%';
+      $('driveFill').style.width = (driveFrac * 68).toFixed(1) + '%';
+      $('driveFill').style.background = driveFrac > 0.72 ? 'var(--d-amber)' : 'var(--d-ink)';
+      $('regenLabel').textContent = state.powerKw < -1 ? `回收 ${Math.round(Math.abs(state.powerKw))} kW` : 'REGEN';
+      $('regenLabel').style.color = state.powerKw < -1 ? 'var(--d-green)' : 'var(--d-muted)';
+      $('powerLabel').textContent = state.powerKw >= 0 ? `${Math.round(state.powerKw)} kW` : '0 kW';
+
+      // Turn Signals (1.4Hz synchronized pulse)
+      const lLit = state.leftTurn && state.blinkerOn;
+      const rLit = state.rightTurn && state.blinkerOn;
+      $('turnLeftIcon').style.color = lLit ? 'var(--d-green)' : 'var(--d-muted)';
+      $('turnRightIcon').style.color = rLit ? 'var(--d-green)' : 'var(--d-muted)';
+      $('hudLeftTurn').style.color = lLit ? 'var(--d-green)' : 'var(--d-muted)';
+      $('hudRightTurn').style.color = rLit ? 'var(--d-green)' : 'var(--d-muted)';
+
+      // Telltales & Blind-Spot Edge Strips
+      $('iconLowBeam').classList.toggle('hidden', !state.lowBeam);
+      $('iconAP').style.color = state.apEngaged ? 'var(--d-blue)' : 'var(--d-muted)';
+      $('badgeHold').classList.toggle('hidden', !state.brake);
+      $('apBadge').style.opacity = state.apEngaged ? '1' : '0';
+      $('edgeBlindLeft').style.opacity = state.blindLeft > 0 ? '1' : '0';
+      $('edgeBlindRight').style.opacity = state.blindRight > 0 ? '1' : '0';
+
+      // Battery & Nav
+      const socInt = Math.round(state.soc);
+      $('socVal').textContent = `${socInt}%`;
+      $('hudSoc').textContent = `${socInt}%`;
+      $('socBar').style.width = `${socInt}%`;
+      $('rangeVal').textContent = `${Math.round(state.rangeKm * mul)} ${distLbl}`;
+      $('battFoot').innerHTML = state.charging
+        ? `<span style="color:var(--d-green);font-weight:600">超级充电 · 148 kW</span><span>剩余 14 分钟</span>`
+        : `<span>55.2 / 75.0 kWh</span><span style="color:var(--d-muted)">上限 80%</span>`;
+
+      $('navDist').textContent = `${(state.distKm * mul).toFixed(1)} ${distLbl}`;
+      $('hudDist').textContent = `${(state.distKm * mul).toFixed(1)} ${distLbl}`;
+    }
+
+    function drawRoad() {
+      const rect = roadCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const ctx = roadCanvas.getContext('2d');
+      const w = rect.width, h = rect.height, cx = w * 0.5;
+      ctx.clearRect(0, 0, w, h);
+
+      const curve = (state.steering / 65) * w * 0.14;
+      const horizonY = h * 0.12, bottomY = h * 0.96;
+      const topHalf = w * 0.13, botHalf = w * 0.35;
+      const blue = cssVar('--d-blue'), green = cssVar('--d-green'), amber = cssVar('--d-amber'), red = cssVar('--d-red');
+      const muted = cssVar('--d-muted'), hairline = cssVar('--d-hairline');
+
+      // Quiet horizon hairline
+      ctx.strokeStyle = hairline;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(w * 0.14, horizonY); ctx.lineTo(w * 0.86, horizonY); ctx.stroke();
+
+      // Autopilot lane corridor
+      if (state.apEngaged) {
+        const grad = ctx.createLinearGradient(cx, horizonY, cx, bottomY);
+        grad.addColorStop(0, 'rgba(59,158,255,0.02)');
+        grad.addColorStop(1, 'rgba(59,158,255,0.16)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(cx - botHalf, bottomY);
+        ctx.quadraticCurveTo(cx - botHalf * 0.55 + curve * 0.35, h * 0.52, cx - topHalf + curve, horizonY);
+        ctx.lineTo(cx + topHalf + curve, horizonY);
+        ctx.quadraticCurveTo(cx + botHalf * 0.55 + curve * 0.35, h * 0.52, cx + botHalf, bottomY);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Lane boundaries
+      ctx.strokeStyle = state.apEngaged ? blue : muted;
+      ctx.lineWidth = state.apEngaged ? 2.8 : 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - botHalf, bottomY);
+      ctx.quadraticCurveTo(cx - botHalf * 0.55 + curve * 0.35, h * 0.52, cx - topHalf + curve, horizonY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx + botHalf, bottomY);
+      ctx.quadraticCurveTo(cx + botHalf * 0.55 + curve * 0.35, h * 0.52, cx + topHalf + curve, horizonY);
+      ctx.stroke();
+
+      // Perspective speed dashes
+      if (state.speedKph > 2) {
+        const phase = (state.t * (state.speedKph / 38)) % 1;
+        ctx.strokeStyle = muted;
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 4; i++) {
+          const r = (i / 4 + phase) % 1;
+          const p = r * r;
+          const y0 = horizonY + (bottomY - horizonY) * p;
+          const y1 = Math.min(bottomY, y0 + 8 + p * 18);
+          const x = cx + curve * (1 - p);
+          ctx.globalAlpha = p * 0.4;
+          ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Blind-spot arcs
+      const drawArc = (lvl, ox, isLeft) => {
+        if (!lvl) return;
+        ctx.strokeStyle = lvl === 2 ? red : amber;
+        const start = isLeft ? (142 * Math.PI / 180) : (-38 * Math.PI / 180);
+        const end = isLeft ? (218 * Math.PI / 180) : (38 * Math.PI / 180);
+        [0.78, 1.0].forEach((scale, idx) => {
+          ctx.lineWidth = idx === 0 ? 4.5 : 2.5;
+          ctx.globalAlpha = idx === 0 ? 0.92 : 0.42;
+          ctx.beginPath();
+          ctx.arc(ox, h * 0.64, Math.min(w, h) * 0.21 * scale, start, end);
+          ctx.stroke();
+        });
+        ctx.globalAlpha = 1;
+      };
+      drawArc(state.blindLeft, cx - w * 0.23, true);
+      drawArc(state.blindRight, cx + w * 0.23, false);
+
+      // Minimalist Top-Down Tesla Silhouette
+      const carW = Math.min(w * 0.24, 68), carH = carW * 2.05;
+      const rx = cx - carW / 2, ry = h * 0.41;
+
+      if (state.lowBeam) {
+        const g = ctx.createLinearGradient(cx, ry, cx, ry - carH * 0.52);
+        g.addColorStop(0, state.dashTheme === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(29,99,198,0.12)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(rx + carW * 0.16, ry + 4);
+        ctx.lineTo(rx - carW * 0.25, ry - carH * 0.52);
+        ctx.lineTo(rx + carW * 1.25, ry - carH * 0.52);
+        ctx.lineTo(rx + carW * 0.84, ry + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.fillStyle = state.dashTheme === 'dark' ? '#2C2C30' : '#D8DCE3';
+      ctx.strokeStyle = state.dashTheme === 'dark' ? 'rgba(255,255,255,0.3)' : 'rgba(17,18,20,0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(rx, ry, carW, carH, carW * 0.34); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = cssVar('--d-canvas');
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.roundRect(rx + carW * 0.17, ry + carH * 0.22, carW * 0.66, carH * 0.55, carW * 0.2); ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Brake / Strong Regen Tail-Light Bar
+      if (state.brake || state.powerKw < -18) {
+        ctx.fillStyle = red;
+        ctx.beginPath(); ctx.roundRect(rx + carW * 0.14, ry + carH - 5, carW * 0.72, 3.5, 2); ctx.fill();
+      }
+
+      // Synchronized Turn Signal Body Strips
+      if (state.leftTurn && state.blinkerOn) {
+        ctx.fillStyle = green;
+        ctx.beginPath(); ctx.roundRect(rx - 2.5, ry + 8, 5, 11, 2.5); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(rx - 2.5, ry + carH - 19, 5, 11, 2.5); ctx.fill();
+      }
+      if (state.rightTurn && state.blinkerOn) {
+        ctx.fillStyle = green;
+        ctx.beginPath(); ctx.roundRect(rx + carW - 2.5, ry + 8, 5, 11, 2.5); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(rx + carW - 2.5, ry + carH - 19, 5, 11, 2.5); ctx.fill();
+      }
+    }
+
+    function drawMap() {
+      const rect = mapCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const ctx = mapCanvas.getContext('2d');
+      const w = rect.width, h = rect.height;
+      const dark = state.dashTheme === 'dark';
+
+      // Crisp Tesla-style vector map canvas (zero external tile CDN needed)
+      ctx.fillStyle = dark ? '#0C0D10' : '#ECEFF4';
+      ctx.fillRect(0, 0, w, h);
+
+      const scroll = (state.t * (state.speedKph * 0.42)) % 64;
+      const blue = cssVar('--d-blue');
+      const amber = cssVar('--d-amber');
+
+      // City block grid & arterial roads
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.055)' : 'rgba(17,18,20,0.07)';
+      ctx.lineWidth = 1;
+      for (let x = -40; x < w + 40; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + (state.mapFollow ? 24 : 0), h); ctx.stroke();
+      }
+      for (let y = -64 + scroll; y < h + 64; y += 64) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      // Secondary highway arteries
+      ctx.strokeStyle = dark ? '#1E2028' : '#D5DCE6';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.16, h);
+      ctx.bezierCurveTo(w * 0.25, h * 0.65, w * 0.72, h * 0.42, w * 0.82, 0);
+      ctx.stroke();
+
+      // Primary I-280 Route Base
+      const routeX0 = w * 0.50;
+      const routeCurve = Math.sin(state.t * 0.25) * 18;
+      ctx.strokeStyle = dark ? '#262934' : '#C8D1DE';
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.moveTo(routeX0, h + 10);
+      ctx.bezierCurveTo(routeX0 + routeCurve, h * 0.62, routeX0 - routeCurve * 0.8, h * 0.34, w * 0.56, -10);
+      ctx.stroke();
+
+      // Active Synced Tesla Navigation Polyline (Precision Blue)
+      ctx.strokeStyle = blue;
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(routeX0, h * 0.72);
+      ctx.bezierCurveTo(routeX0 + routeCurve * 0.6, h * 0.52, routeX0 - routeCurve * 0.6, h * 0.32, w * 0.55, state.mapFollow ? -10 : h * 0.22);
+      ctx.stroke();
+
+      // Destination Pin when in Overview mode
+      if (!state.mapFollow) {
+        ctx.fillStyle = amber;
+        ctx.beginPath(); ctx.arc(w * 0.55, h * 0.22, 7.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+
+      // Highway Shield Label
+      ctx.fillStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(17,18,20,0.5)';
+      ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText('I-280 North · 车机路线同步中', w * 0.58, h * 0.48);
+
+      // Ego Vehicle Directional Navigation Puck
+      const px = routeX0, py = h * 0.72;
+      ctx.fillStyle = 'rgba(59, 158, 255, 0.22)';
+      ctx.beginPath(); ctx.arc(px, py, 22, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = blue;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 12);
+      ctx.lineTo(px + 9, py + 9);
+      ctx.lineTo(px, py + 4.5);
+      ctx.lineTo(px - 9, py + 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    let lastTs = performance.now();
+    function frame(ts) {
+      const dt = Math.min(0.1, (ts - lastTs) / 1000);
+      lastTs = ts;
+      stepTelemetry(dt);
+      updateDOM();
+      drawRoad();
+      if (state.mode !== 'cluster') drawMap();
+      requestAnimationFrame(frame);
+    }
+
+    setMode('cluster');
+    resizeCanvases();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
