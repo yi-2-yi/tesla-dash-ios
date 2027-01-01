@@ -22,7 +22,7 @@ public struct BatteryRangeCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(spacing: 6) {
-                    Image(systemName: battery.isCharging ? "bolt.fill" : "battery.100percent")
+                    Image(systemName: battery.isCharging ? "bolt.fill" : "battery.100")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(barColor)
                     Text("\(socInt)%")

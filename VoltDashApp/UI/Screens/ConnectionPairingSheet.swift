@@ -7,7 +7,7 @@ import VoltDashCore
 /// 3. Built-in Driving Simulator toggle for testing away from the car.
 public struct ConnectionPairingSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable var coordinator: DashboardCoordinator
+    @ObservedObject var coordinator: DashboardCoordinator
     let palette: VoltPalette
 
     @State private var activeTab = 0

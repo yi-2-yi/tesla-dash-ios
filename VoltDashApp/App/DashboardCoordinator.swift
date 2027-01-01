@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 import MapKit
-import Observation
+import Combine
 import VoltDashCore
 
 public enum DashboardViewMode: String, CaseIterable, Identifiable {
@@ -13,7 +13,7 @@ public enum DashboardViewMode: String, CaseIterable, Identifiable {
 
     public var sfSymbol: String {
         switch self {
-        case .cluster: return "gauge.with.dots.needle.bottom.50percent"
+        case .cluster: return "speedometer"
         case .split: return "rectangle.split.2x1"
         case .fullMap: return "map.fill"
         }
@@ -36,15 +36,14 @@ public enum ThemePreference: String, CaseIterable, Identifiable {
     }
 }
 
-/// Central `@Observable` state coordinator uniting:
+/// Central `ObservableObject` state coordinator (iOS 16.0+ compatible, including iPhone X OLED) uniting:
 /// - `ReadOnlyFirewall` (Layer 3 wire audit & write blocking)
 /// - `TeslaBleReadOnlyManager` (Zero-hardware BLE `ROLE_VEHICLE_MONITOR`)
 /// - `CanBusSilentBleManager` (Hardware listen-only `ATCSM0` CAN dongle)
 /// - `LocationHeadingProvider` (60Hz GPS + synced Apple MapKit route)
 /// - `DrivingSimulatorEngine` (Demo mode when disconnected)
 @MainActor
-@Observable
-public final class DashboardCoordinator {
+public final class DashboardCoordinator: ObservableObject {
     public let firewall = ReadOnlyFirewall()
     private let fusion = TelemetryFusionEngine()
     public let bleManager: TeslaBleReadOnlyManager
@@ -52,31 +51,31 @@ public final class DashboardCoordinator {
     public let locationProvider = LocationHeadingProvider()
     public let simulator = DrivingSimulatorEngine()
 
-    public var snapshot = TelemetrySnapshot()
-    public var viewMode: DashboardViewMode = .cluster
-    public var themePreference: ThemePreference = .dark
-    public var speedUnit: SpeedUnit = .kph
-    public var pressureUnit: PressureUnit = .bar
-    public var isSimulatorActive: Bool = true
-    public var activeScenario: DrivingScenario = .highwayAutopilot
+    @Published public var snapshot = TelemetrySnapshot()
+    @Published public var viewMode: DashboardViewMode = .cluster
+    @Published public var themePreference: ThemePreference = .dark
+    @Published public var speedUnit: SpeedUnit = .kph
+    @Published public var pressureUnit: PressureUnit = .bar
+    @Published public var isSimulatorActive: Bool = true
+    @Published public var activeScenario: DrivingScenario = .highwayAutopilot
 
-    public var savedVIN: String {
+    @Published public var savedVIN: String {
         didSet { UserDefaults.standard.set(savedVIN, forKey: "voltdash.vin") }
     }
 
-    public var blePhase: TeslaBlePhase = .idle
-    public var discoveredTeslas: [DiscoveredTeslaPeripheral] = []
-    public var canPhase: CanSilentPhase = .idle
-    public var discoveredCanAdapters: [DiscoveredCanAdapter] = []
+    @Published public var blePhase: TeslaBlePhase = .idle
+    @Published public var discoveredTeslas: [DiscoveredTeslaPeripheral] = []
+    @Published public var canPhase: CanSilentPhase = .idle
+    @Published public var discoveredCanAdapters: [DiscoveredCanAdapter] = []
 
-    public var activeMapRoute: MKRoute?
-    public var isMapFollowingVehicle: Bool = true
+    @Published public var activeMapRoute: MKRoute?
+    @Published public var isMapFollowingVehicle: Bool = true
 
-    public var showConnectionSheet: Bool = false
-    public var showSecurityAuditSheet: Bool = false
+    @Published public var showConnectionSheet: Bool = false
+    @Published public var showSecurityAuditSheet: Bool = false
 
-    /// Synchronized 1.4 Hz (357ms half-period) automotive blinker clock for crisp turn-signal pulsing.
-    public var blinkerClockOn: Bool = true
+    /// Synchronized 1.4 Hz (360ms half-period) automotive blinker clock for crisp turn-signal pulsing.
+    @Published public var blinkerClockOn: Bool = true
     private var blinkerTask: Task<Void, Never>?
 
     public init() {

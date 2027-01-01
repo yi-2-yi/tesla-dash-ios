@@ -72,7 +72,7 @@ public struct SpeedPowerCluster: View {
                     .tracking(-3.2)
                     .monospacedDigit()
                     .foregroundStyle(isOverSpeed ? palette.safetyRed : palette.inkPrimary)
-                    .contentTransition(.numericText(value: Double(displayedSpeed)))
+                    .contentTransition(.numericText())
                     .animation(VoltMotion.fast(reduceMotion: reduceMotion), value: displayedSpeed)
 
                 Text(speedUnit.rawValue.uppercased())

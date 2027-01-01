@@ -3,7 +3,7 @@ import UIKit
 
 @main
 struct VoltDashApp: App {
-    @State private var coordinator = DashboardCoordinator()
+    @StateObject private var coordinator = DashboardCoordinator()
 
     var body: some Scene {
         WindowGroup {

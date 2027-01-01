@@ -5,7 +5,7 @@ import VoltDashCore
 /// Proves to the owner that zero vehicle-control or center-console write commands exist or were ever transmitted.
 public struct ReadOnlyAuditSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Bindable var coordinator: DashboardCoordinator
+    @ObservedObject var coordinator: DashboardCoordinator
     let palette: VoltPalette
 
     public var body: some View {

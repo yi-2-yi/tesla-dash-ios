@@ -8,7 +8,7 @@ public struct RootDashboardView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @Bindable var coordinator: DashboardCoordinator
+    @ObservedObject var coordinator: DashboardCoordinator
     @Namespace private var modePillNamespace
 
     private var palette: VoltPalette {
