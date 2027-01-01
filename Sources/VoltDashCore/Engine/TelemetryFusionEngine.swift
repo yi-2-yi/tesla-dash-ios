@@ -9,22 +9,41 @@ import Foundation
 /// - **Tesla BLE** (~3Hz): Provides Range, Charge Limit, Charging Power, Synced Navigation Destination / ETA /
 ///   Arrival SoC, TPMS 4-Wheel Pressure, Doors/Trunks/Sentry, Cabin & Outside Temps, Odometer, Media Info,
 ///   and serves as zero-hardware primary source for Speed, Gear, Power, and SoC when CAN is absent.
-/// - **iPhone GPS (CoreLocation)**: Provides smooth 60fps heading/coordinates for Full-Screen MapKit when
-///   Tesla BLE LocationState hasn't refreshed within 1.5s.
+/// - **GPS Location**: Smooth 1Hz+ iPhone CoreLocation is preferred for 3D MapKit camera & routing whenever fresh
+///   (< 3.0s) because CoreLocation updates smoothly and matches Apple MapKit's native datum; valid Tesla BLE
+///   `LocationState` seamlessly fills in when CoreLocation is unavailable or in China GCJ-02 mode.
 public final class TelemetryFusionEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot = TelemetrySnapshot()
 
     private var lastCanFrameTime: Date = .distantPast
     private var lastBlePacketTime: Date = .distantPast
+    private var lastPhoneLocationTime: Date = .distantPast
     private var lastBleLocationTime: Date = .distantPast
     private let canFreshnessWindow: TimeInterval = 1.5
-    private let bleLocationFreshnessWindow: TimeInterval = 1.5
+    private let phoneLocationFreshnessWindow: TimeInterval = 3.0
 
     public init() {}
 
     public func currentSnapshot() -> TelemetrySnapshot {
         lock.withLock { snapshot }
+    }
+
+    /// Clears all simulator/demo coordinates, routes, and readings before switching to a live vehicle.
+    @discardableResult
+    public func resetForLiveVehicle(bleConnected: Bool = false, canConnected: Bool = false) -> TelemetrySnapshot {
+        lock.withLock {
+            var fresh = TelemetrySnapshot()
+            fresh.bleConnected = bleConnected
+            fresh.canConnected = canConnected
+            fresh.source = Self.resolveSource(ble: bleConnected, can: canConnected)
+            snapshot = fresh
+            lastCanFrameTime = .distantPast
+            lastBlePacketTime = .distantPast
+            lastBleLocationTime = .distantPast
+            lastPhoneLocationTime = .distantPast
+            return snapshot
+        }
     }
 
     public func setConnectionState(bleConnected: Bool? = nil, canConnected: Bool? = nil, bleHz: Double? = nil, canHz: Double? = nil) -> TelemetrySnapshot {
@@ -41,7 +60,7 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
             }
             if let bleHz { snapshot.bleFrequencyHz = bleHz }
             if let canHz { snapshot.canFrequencyHz = canHz }
-            updateActiveSource()
+            snapshot.source = Self.resolveSource(ble: snapshot.bleConnected, can: snapshot.canConnected)
             return snapshot
         }
     }
@@ -62,10 +81,16 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
             if let odo = patch.odometerKm { snapshot.odometerKm = odo }
             if let inside = patch.insideTempC { snapshot.insideTempC = inside }
             if let outside = patch.outsideTempC { snapshot.outsideTempC = outside }
-            if let nav = patch.navigation { snapshot.navigation = nav }
             if let tires = patch.tires { snapshot.tires = tires }
             if let closures = patch.closures { snapshot.closures = closures }
             if let media = patch.media { snapshot.media = media }
+
+            // Navigation: update when active, AND clear when a DriveState reply reports no active route.
+            if let nav = patch.navigation {
+                snapshot.navigation = nav
+            } else if patch.didDecodeDriveState {
+                snapshot.navigation = NavigationTelemetry()
+            }
 
             if let bleBattery = patch.battery {
                 let prevVoltage = snapshot.battery.packVoltage
@@ -84,13 +109,22 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
                 }
             }
 
-            if let loc = patch.location, abs(loc.latitude) > 0.001 || abs(loc.longitude) > 0.001 {
-                snapshot.location = loc
-                lastBleLocationTime = now
+            // Location: ONLY apply BLE LocationState if it carries real valid coordinates AND either
+            // phone GPS isn't currently fresh OR Tesla provided China GCJ-02 corrected coordinates.
+            if let loc = patch.location, loc.isValid {
+                let phoneFresh = now.timeIntervalSince(lastPhoneLocationTime) < phoneLocationFreshnessWindow
+                if !phoneFresh || !snapshot.location.isValid || loc.isGCJ02Corrected {
+                    let keepHeading = (loc.headingDeg == 0 && snapshot.location.headingDeg > 0) ? snapshot.location.headingDeg : loc.headingDeg
+                    snapshot.location = loc
+                    snapshot.location.headingDeg = keepHeading
+                    lastBleLocationTime = now
+                }
+            } else if let label = patch.locationLabel, !label.isEmpty {
+                snapshot.location.locationLabel = label
             }
 
             snapshot.lastUpdated = now
-            updateActiveSource()
+            snapshot.source = Self.resolveSource(ble: snapshot.bleConnected, can: snapshot.canConnected)
             return snapshot
         }
     }
@@ -104,7 +138,7 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
                 snapshot.closures = closures
             }
             snapshot.lastUpdated = now
-            updateActiveSource()
+            snapshot.source = Self.resolveSource(ble: snapshot.bleConnected, can: snapshot.canConnected)
             return snapshot
         }
     }
@@ -147,23 +181,35 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
             if let steer = patch.steeringAngleDeg { snapshot.assist.steeringAngleDeg = steer }
 
             snapshot.lastUpdated = now
-            updateActiveSource()
+            snapshot.source = Self.resolveSource(ble: snapshot.bleConnected, can: snapshot.canConnected)
             return snapshot
         }
     }
 
-    /// Merges smooth iPhone CoreLocation coordinates/heading when vehicle BLE GPS is absent or stale.
+    /// Merges smooth iPhone CoreLocation coordinates/heading for silky 3D MapKit tracking & routing.
     @discardableResult
     public func ingestPhoneLocation(latitude: Double, longitude: Double, headingDeg: Double, now: Date = .now) -> TelemetrySnapshot {
         lock.withLock {
-            if now.timeIntervalSince(lastBleLocationTime) >= bleLocationFreshnessWindow {
+            guard latitude >= -90, latitude <= 90, longitude >= -180, longitude <= 180,
+                  abs(latitude) > 0.001 || abs(longitude) > 0.001 else {
+                return snapshot
+            }
+            lastPhoneLocationTime = now
+            // In Mainland China, Tesla provides GCJ-02 corrected coordinates matching Apple MapKit tiles.
+            // Do not fight fresh China GCJ-02 fixes with raw WGS-84 iPhone coordinates (would jump ~500m).
+            let hasFreshChinaGCJ02 = snapshot.location.isValid
+                && snapshot.location.isGCJ02Corrected
+                && now.timeIntervalSince(lastBleLocationTime) < 5.0
+            if !hasFreshChinaGCJ02 {
                 snapshot.location.latitude = latitude
                 snapshot.location.longitude = longitude
-                if headingDeg >= 0 {
-                    snapshot.location.headingDeg = headingDeg
-                }
-                snapshot.location.updatedAt = now
+                snapshot.location.isGCJ02Corrected = false
+                snapshot.location.isValid = true
             }
+            if headingDeg >= 0 {
+                snapshot.location.headingDeg = headingDeg
+            }
+            snapshot.location.updatedAt = now
             return snapshot
         }
     }
@@ -177,12 +223,12 @@ public final class TelemetryFusionEngine: @unchecked Sendable {
         }
     }
 
-    private func updateActiveSource() {
-        switch (snapshot.bleConnected, snapshot.canConnected) {
-        case (true, true): snapshot.source = .dualFusion
-        case (true, false): snapshot.source = .teslaBLE
-        case (false, true): snapshot.source = .silentCAN
-        case (false, false): snapshot.source = .simulator
+    private static func resolveSource(ble: Bool, can: Bool) -> TelemetrySource {
+        switch (ble, can) {
+        case (true, true): return .dualFusion
+        case (true, false): return .teslaBLE
+        case (false, true): return .silentCAN
+        case (false, false): return .simulator
         }
     }
 }

@@ -113,6 +113,7 @@ public final class DrivingSimulatorEngine {
             headingDeg: 326.0 + sin(t * 0.35) * 4.0,
             isGCJ02Corrected: false,
             locationLabel: "I-280 Northbound",
+            isValid: true,
             updatedAt: .now
         )
 

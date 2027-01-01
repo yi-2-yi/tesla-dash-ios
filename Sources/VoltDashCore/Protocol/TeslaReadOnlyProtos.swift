@@ -296,6 +296,7 @@ public struct DecodedVCSECStatus: Sendable {
 }
 
 public struct DecodedVehicleDataPatch: Sendable {
+    public var didDecodeDriveState: Bool = false
     public var speedKph: Double?
     public var powerKw: Double?
     public var gear: ShiftGear?
@@ -303,11 +304,14 @@ public struct DecodedVehicleDataPatch: Sendable {
     public var navigation: NavigationTelemetry?
     public var battery: BatteryTelemetry?
     public var location: LocationTelemetry?
+    public var locationLabel: String?
     public var tires: TirePressureTelemetry?
     public var closures: ClosuresTelemetry?
     public var insideTempC: Double?
     public var outsideTempC: Double?
     public var media: ReadOnlyMediaInfo?
+
+    public init() {}
 }
 
 // MARK: - Response Decoders
@@ -496,7 +500,9 @@ public enum TeslaReadOnlyDecoder {
             case 5: // DriveState
                 try decodeDriveState(sub, into: &patch)
             case 8: // LocationState
-                patch.location = try decodeLocationState(sub)
+                let (loc, label) = try decodeLocationState(sub)
+                if let loc { patch.location = loc }
+                if let label, !label.isEmpty { patch.locationLabel = label }
             case 9: // ClosuresState
                 patch.closures = try decodeClosuresState(sub)
             case 19: // TirePressureState
@@ -511,6 +517,7 @@ public enum TeslaReadOnlyDecoder {
     }
 
     private static func decodeDriveState(_ data: Data, into patch: inout DecodedVehicleDataPatch) throws {
+        patch.didDecodeDriveState = true
         var reader = ProtobufReader(data: data)
         var nav = NavigationTelemetry()
         var hasNav = false
@@ -553,13 +560,15 @@ public enum TeslaReadOnlyDecoder {
                     hasNav = true
                 }
             case 8: // active_route_minutes_to_arrival
-                if let mins = f.value.floatValue {
+                if let mins = f.value.floatValue, mins > 0 {
                     nav.minutesToArrival = Double(mins)
+                    nav.isActive = true
                     hasNav = true
                 }
             case 9: // active_route_miles_to_arrival
-                if let mi = f.value.floatValue {
+                if let mi = f.value.floatValue, mi > 0 {
                     nav.kmToArrival = Double(mi) * milesToKm
+                    nav.isActive = true
                     hasNav = true
                 }
             case 10: // active_route_traffic_minutes_delay
@@ -569,16 +578,27 @@ public enum TeslaReadOnlyDecoder {
             case 11: // active_route_energy_at_arrival
                 if let energy = f.value.floatValue {
                     nav.arrivalEnergyPercent = Double(energy)
-                    hasNav = true
                 }
-            case 12: // active_route_coordinates (LatLong: 1=lat float, 2=lon float)
+            case 12: // active_route_coordinates (LatLong: 1=lat float/double, 2=lon float/double)
                 if let llData = f.value.dataValue {
                     var lr = ProtobufReader(data: llData)
+                    var dLat: Double?
+                    var dLon: Double?
                     while let lf = try lr.nextField() {
-                        if lf.tag == 1, let lat = lf.value.floatValue { nav.destinationLatitude = Double(lat) }
-                        if lf.tag == 2, let lon = lf.value.floatValue { nav.destinationLongitude = Double(lon) }
+                        if lf.tag == 1 {
+                            dLat = lf.value.floatValue.map(Double.init) ?? lf.value.doubleValue
+                        } else if lf.tag == 2 {
+                            dLon = lf.value.floatValue.map(Double.init) ?? lf.value.doubleValue
+                        }
                     }
-                    hasNav = true
+                    if let lat = dLat, let lon = dLon,
+                       lat >= -90, lat <= 90, lon >= -180, lon <= 180,
+                       abs(lat) > 0.001 || abs(lon) > 0.001 {
+                        nav.destinationLatitude = lat
+                        nav.destinationLongitude = lon
+                        nav.isActive = true
+                        hasNav = true
+                    }
                 }
             default:
                 // Safely ignore unknown/undocumented fields (including 2026 monthly mileage history field 21)
@@ -586,6 +606,9 @@ public enum TeslaReadOnlyDecoder {
             }
         }
         if hasNav {
+            if nav.destinationName.isEmpty {
+                nav.destinationName = "车机导航目的地"
+            }
             patch.navigation = nav
         }
     }
@@ -636,39 +659,75 @@ public enum TeslaReadOnlyDecoder {
         return (inside, outside)
     }
 
-    private static func decodeLocationState(_ data: Data) throws -> LocationTelemetry {
+    /// Decodes `LocationState`. Returns `(nil, label)` when the vehicle only piggybacks a cut-down
+    /// `LocationState` containing `location_name` without coordinates (as Tesla 2026+ firmware does in DriveState replies).
+    private static func decodeLocationState(_ data: Data) throws -> (LocationTelemetry?, String?) {
         var reader = ProtobufReader(data: data)
-        var loc = LocationTelemetry(updatedAt: .now)
         var plainLat: Double?
         var plainLon: Double?
+        var nativeLat: Double?
+        var nativeLon: Double?
+        var geoLat: Double?
+        var geoLon: Double?
         var correctedLat: Double?
         var correctedLon: Double?
+        var heading: Double = 0
+        var label: String = ""
 
         while let f = try reader.nextField() {
             switch f.tag {
             case 101: if let v = f.value.floatValue { plainLat = Double(v) }
             case 102: if let v = f.value.floatValue { plainLon = Double(v) }
-            case 103: if let v = f.value.uint32Value { loc.headingDeg = Double(v) }
+            case 103: if let v = f.value.uint32Value { heading = Double(v) }
+            case 106: if let v = f.value.floatValue { nativeLat = Double(v) }
+            case 107: if let v = f.value.floatValue { nativeLon = Double(v) }
             case 109: if let v = f.value.floatValue { correctedLat = Double(v) }
             case 110: if let v = f.value.floatValue { correctedLon = Double(v) }
-            case 113: if let s = f.value.stringValue { loc.locationLabel = s }
-            case 114: if plainLat == nil, let v = f.value.floatValue { plainLat = Double(v) }
-            case 115: if plainLon == nil, let v = f.value.floatValue { plainLon = Double(v) }
-            case 116: if loc.headingDeg == 0, let v = f.value.floatValue { loc.headingDeg = Double(v) }
+            case 113: if let s = f.value.stringValue { label = s }
+            case 114: if let v = f.value.floatValue { geoLat = Double(v) }
+            case 115: if let v = f.value.floatValue { geoLon = Double(v) }
+            case 116: if heading == 0, let v = f.value.floatValue { heading = Double(v) }
             default: break
             }
         }
 
-        // Apple MapKit in Mainland China expects GCJ-02, which Tesla provides in corrected_latitude/longitude.
-        if let cLat = correctedLat, let cLon = correctedLon, abs(cLat) > 0.001, abs(cLon) > 0.001 {
-            loc.latitude = cLat
-            loc.longitude = cLon
-            loc.isGCJ02Corrected = true
-        } else if let lat = plainLat, let lon = plainLon {
-            loc.latitude = lat
-            loc.longitude = lon
+        func isPlausible(_ lat: Double?, _ lon: Double?) -> (Double, Double)? {
+            guard let lat, let lon,
+                  lat >= -90, lat <= 90, lon >= -180, lon <= 180,
+                  abs(lat) > 0.001 || abs(lon) > 0.001 else {
+                return nil
+            }
+            return (lat, lon)
         }
-        return loc
+
+        // Priority: China GCJ-02 corrected (109/110) -> native (106/107) -> plain (101/102) -> raw geo (114/115)
+        if let (lat, lon) = isPlausible(correctedLat, correctedLon) {
+            return (LocationTelemetry(
+                latitude: lat,
+                longitude: lon,
+                headingDeg: heading,
+                isGCJ02Corrected: true,
+                locationLabel: label,
+                isValid: true,
+                updatedAt: .now
+            ), label)
+        }
+        if let (lat, lon) = isPlausible(nativeLat, nativeLon)
+            ?? isPlausible(plainLat, plainLon)
+            ?? isPlausible(geoLat, geoLon) {
+            return (LocationTelemetry(
+                latitude: lat,
+                longitude: lon,
+                headingDeg: heading,
+                isGCJ02Corrected: false,
+                locationLabel: label,
+                isValid: true,
+                updatedAt: .now
+            ), label)
+        }
+
+        // No coordinates in this packet — DO NOT synthesize fake coordinates!
+        return (nil, label.isEmpty ? nil : label)
     }
 
     private static func decodeClosuresState(_ data: Data) throws -> ClosuresTelemetry {

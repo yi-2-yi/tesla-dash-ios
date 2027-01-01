@@ -326,18 +326,26 @@ public final class TeslaBleReadOnlyManager: NSObject {
         pollTick &+= 1
 
         let category: VehicleDataCategory
-        switch pollTick % 12 {
-        case 3: category = .locationState
-        case 6: category = .chargeState
-        case 9: category = .closuresState
-        case 11:
-            switch (pollTick / 12) % 3 {
-            case 0: category = .tirePressureState
-            case 1: category = .climateState
-            default: category = .mediaState
-            }
-        default:
+        if pollTick == 1 {
             category = .driveState
+        } else if pollTick == 2 {
+            category = .locationState
+        } else if pollTick == 3 {
+            category = .chargeState
+        } else {
+            switch pollTick % 10 {
+            case 2, 7: category = .locationState
+            case 5: category = .chargeState
+            case 8: category = .closuresState
+            case 9:
+                switch (pollTick / 10) % 3 {
+                case 0: category = .tirePressureState
+                case 1: category = .climateState
+                default: category = .mediaState
+                }
+            default:
+                category = .driveState
+            }
         }
 
         do {

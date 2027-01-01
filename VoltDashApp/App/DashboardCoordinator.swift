@@ -76,6 +76,9 @@ public final class DashboardCoordinator: ObservableObject {
     }
 
     @Published public var activeMapRoute: MKRoute?
+    @Published public var resolvedDestinationCoordinate: CLLocationCoordinate2D?
+    @Published public var nextTurnCue: NextTurnCue?
+    @Published public var routeStatusMessage: String?
     @Published public var isMapFollowingVehicle: Bool = true
 
     @Published public var showConnectionSheet: Bool = false
@@ -117,7 +120,7 @@ public final class DashboardCoordinator: ObservableObject {
             guard let self else { return }
             self.blePhase = phase
             let connected = (phase == .streaming)
-            if connected {
+            if connected && self.isSimulatorActive {
                 self.setSimulatorEnabled(false)
             }
             self.snapshot = self.fusion.setConnectionState(bleConnected: connected)
@@ -152,7 +155,7 @@ public final class DashboardCoordinator: ObservableObject {
             self.canPhase = phase
             let connected: Bool
             if case .listening = phase { connected = true } else { connected = false }
-            if connected {
+            if connected && self.isSimulatorActive {
                 self.setSimulatorEnabled(false)
             }
             self.snapshot = self.fusion.setConnectionState(canConnected: connected)
@@ -174,8 +177,12 @@ public final class DashboardCoordinator: ObservableObject {
             self.syncRouteIfNeeded()
         }
 
-        locationProvider.onRouteCalculated = { [weak self] route in
-            self?.activeMapRoute = route
+        locationProvider.onRouteUpdated = { [weak self] route, resolvedDest, cue, statusMsg in
+            guard let self else { return }
+            self.activeMapRoute = route
+            self.resolvedDestinationCoordinate = resolvedDest
+            self.nextTurnCue = cue
+            self.routeStatusMessage = statusMsg
         }
 
         simulator.onSnapshot = { [weak self] sim in
@@ -186,11 +193,20 @@ public final class DashboardCoordinator: ObservableObject {
     }
 
     public func setSimulatorEnabled(_ enabled: Bool) {
+        let changed = (isSimulatorActive != enabled)
         isSimulatorActive = enabled
         if enabled {
+            locationProvider.clearRoute()
             simulator.start()
         } else {
             simulator.stop()
+            if changed {
+                locationProvider.clearRoute()
+                snapshot = fusion.resetForLiveVehicle(
+                    bleConnected: blePhase == .streaming,
+                    canConnected: { if case .listening = canPhase { return true } else { return false } }()
+                )
+            }
             locationProvider.requestAndStart()
         }
     }
@@ -203,14 +219,31 @@ public final class DashboardCoordinator: ObservableObject {
         simulator.setScenario(scenario)
     }
 
-    public func syncRouteIfNeeded() {
+    public func syncRouteIfNeeded(force: Bool = false) {
         let nav = snapshot.navigation
-        guard nav.isActive, let destLat = nav.destinationLatitude, let destLon = nav.destinationLongitude else {
-            if activeMapRoute != nil { locationProvider.clearRoute() }
+        guard nav.isActive else {
+            if activeMapRoute != nil || resolvedDestinationCoordinate != nil {
+                locationProvider.clearRoute()
+            }
             return
         }
+        // Never request a route until we have a real valid vehicle or phone GPS coordinate.
+        guard snapshot.location.isValid else { return }
+
         let origin = CLLocationCoordinate2D(latitude: snapshot.location.latitude, longitude: snapshot.location.longitude)
-        let dest = CLLocationCoordinate2D(latitude: destLat, longitude: destLon)
-        locationProvider.refreshRouteIfNeeded(from: origin, to: dest, destinationName: nav.destinationName)
+        let destCoord: CLLocationCoordinate2D? = {
+            if let lat = nav.destinationLatitude, let lon = nav.destinationLongitude,
+               abs(lat) > 0.001 || abs(lon) > 0.001 {
+                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            }
+            return nil
+        }()
+
+        locationProvider.syncRoute(
+            from: origin,
+            destinationCoordinate: destCoord,
+            destinationName: nav.destinationName,
+            force: force
+        )
     }
 }

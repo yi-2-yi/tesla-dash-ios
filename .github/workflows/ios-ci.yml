@@ -15,8 +15,8 @@ jobs:
   build-and-package-ipa:
     runs-on: macos-15
     env:
-      IPA_VERSION: v1.1.2
-      IPA_NAME: VoltDash-v1.1.2-ios16-unsigned.ipa
+      IPA_VERSION: v1.1.3
+      IPA_NAME: VoltDash-v1.1.3-ios16-unsigned.ipa
 
     steps:
       - name: Checkout repository
@@ -70,7 +70,7 @@ jobs:
           echo "Verified NSBluetoothAlwaysUsageDescription present (${#BT_DESC} chars)"
           echo "Verified NSLocationWhenInUseUsageDescription present (${#LOC_DESC} chars)"
           test "$MIN_OS" = "16.0"
-          test "$SHORT_VER" = "1.1.2"
+          test "$SHORT_VER" = "1.1.3"
           test -n "$BT_DESC"
           test -n "$LOC_DESC"
 
@@ -102,12 +102,11 @@ jobs:
           fi
 
           NOTES=$(cat <<'EOF'
-          ## VoltDash v1.1.2 — 实车 Tesla BLE 扫描、刷卡配对与握手全面修复版
+          ## VoltDash v1.1.3 — 实车地图定位、路径规划与 3D 跟随全面修复版
 
-          - **修复扫不到车辆**：移除错误的 `00000211-...` 广播过滤（Tesla 仅广播 `S<16hex>C` 名称与 `0x1122`），并支持通过 `retrieveConnectedPeripherals` 直接拉取已被官方 Tesla 手机钥匙连接的车辆。
-          - **修复配对与握手协议**：对齐官方 `vehicle-command` 规范——等待 RX CCCD 通知订阅完成后再握手、以 `RoutableMessage.uuid` 作为 `SessionInfo` HMAC 挑战值、以裸 `ToVCSECMessage` 发送 `ROLE_VEHICLE_MONITOR (5)` 只读钥匙刷卡配对请求并每 3 秒自动轮询激活。
-          - **修复 iOS BLE 写包分片**：改用真实协商 ATT MTU 串行分包写入，杜绝 Long Write 被车机拒收。
-          - **界面反馈升级**：实时显示计算出的目标蓝牙名（`SxxxxC`）、附近 BLE 扫描计数与「发送只读配对 / 我已刷卡验证」操作按钮。
+          - **彻底修复定位漂移与算路失败**：修复 Tesla 2026+ 固件在 `DriveState` 中附带无经纬度简版 `LocationState` 导致坐标被重置为加州库比蒂诺默认坐标的根因；新增 `native_latitude/longitude`（106/107）解析，实车连接时自动清空模拟器残留状态，并确保国内 GCJ-02 坐标不与 iPhone 原始 WGS-84 跳变打架。
+          - **修复车机路径同步与重算**：支持仅含坐标（tag 12）或仅含地名（`MKLocalSearch` 就近解析）的目的地算路；车机取消导航时自动清空旧路线；智能防限流算路（单次规划 + 偏航 >140m 15 秒冷却重算 + 失败 8 秒自动重试 + 跨洋异常坐标保护）。
+          - **修复地图视角抖动与手势冲突**：消除 360ms 转向灯节拍触发 `MKMapView` 重复重置镜头的问题；支持双指缩放/单指拖动自由查看路线而不被弹回；新增方向箭头车标、算路前虚线引导、下一路口转弯提示条（Next-Turn HUD）与一键重新规划按钮。
           EOF
           )
 

@@ -171,10 +171,114 @@ final class TeslaProtocolCryptoTests: XCTestCase {
             loc.writeUInt32(tag: 103, value: 185)
         }
         let patch = try TeslaReadOnlyDecoder.decodeVehicleData(vd.data)
+        XCTAssertEqual(patch.location?.isValid, true)
         XCTAssertEqual(patch.location?.isGCJ02Corrected, true)
         XCTAssertEqual(patch.location?.latitude ?? 0, 31.2285, accuracy: 0.001)
         XCTAssertEqual(patch.location?.longitude ?? 0, 121.4782, accuracy: 0.001)
         XCTAssertEqual(patch.location?.headingDeg, 185)
+    }
+
+    func testCutDownLocationStateWithoutCoordinatesNeverOverwritesValidGPS() throws {
+        // Tesla 2026+ firmware piggybacks a cut-down LocationState with ONLY location_name (tag 113)
+        var vd = ProtobufWriter()
+        vd.writeMessage(tag: 8) { loc in
+            loc.writeBytes(tag: 113, value: Data("Paris".utf8))
+        }
+        let patch = try TeslaReadOnlyDecoder.decodeVehicleData(vd.data)
+        XCTAssertNil(patch.location)
+        XCTAssertEqual(patch.locationLabel, "Paris")
+
+        let fusion = TelemetryFusionEngine()
+        let t0 = Date(timeIntervalSince1970: 2000)
+        _ = fusion.ingestPhoneLocation(latitude: 48.8566, longitude: 2.3522, headingDeg: 120, now: t0)
+        let after = fusion.ingestBleVehicleData(patch, now: t0.addingTimeInterval(0.3))
+
+        XCTAssertTrue(after.location.isValid)
+        XCTAssertEqual(after.location.latitude, 48.8566, accuracy: 0.0001)
+        XCTAssertEqual(after.location.longitude, 2.3522, accuracy: 0.0001)
+        XCTAssertEqual(after.location.locationLabel, "Paris")
+    }
+
+    func testLocationStateDecodesNativeLatLongAndGeoHeading() throws {
+        var vd = ProtobufWriter()
+        vd.writeMessage(tag: 8) { loc in
+            loc.writeFixed32(tag: 106, value: Float(48.8566).bitPattern) // native_latitude
+            loc.writeFixed32(tag: 107, value: Float(2.3522).bitPattern)  // native_longitude
+            loc.writeFixed32(tag: 116, value: Float(270.0).bitPattern)   // geo_heading
+        }
+        let patch = try TeslaReadOnlyDecoder.decodeVehicleData(vd.data)
+        XCTAssertEqual(patch.location?.isValid, true)
+        XCTAssertEqual(patch.location?.isGCJ02Corrected, false)
+        XCTAssertEqual(patch.location?.latitude ?? 0, 48.8566, accuracy: 0.001)
+        XCTAssertEqual(patch.location?.longitude ?? 0, 2.3522, accuracy: 0.001)
+        XCTAssertEqual(patch.location?.headingDeg ?? 0, 270.0, accuracy: 0.1)
+    }
+
+    func testDriveStateCoordinateOnlyRouteAndCanceledRouteClearing() throws {
+        // 1. Coordinate-only active route (tag 12 LatLong without destination string)
+        var vdActive = ProtobufWriter()
+        vdActive.writeMessage(tag: 5) { ds in
+            ds.writeMessage(tag: 12) { ll in
+                ll.writeFixed32(tag: 1, value: Float(48.8738).bitPattern)
+                ll.writeFixed32(tag: 2, value: Float(2.2950).bitPattern)
+            }
+        }
+        let activePatch = try TeslaReadOnlyDecoder.decodeVehicleData(vdActive.data)
+        XCTAssertTrue(activePatch.didDecodeDriveState)
+        XCTAssertEqual(activePatch.navigation?.isActive, true)
+        XCTAssertEqual(activePatch.navigation?.destinationName, "车机导航目的地")
+        XCTAssertEqual(activePatch.navigation?.destinationLatitude ?? 0, 48.8738, accuracy: 0.001)
+        XCTAssertEqual(activePatch.navigation?.destinationLongitude ?? 0, 2.2950, accuracy: 0.001)
+
+        let fusion = TelemetryFusionEngine()
+        let t0 = Date(timeIntervalSince1970: 3000)
+        let s1 = fusion.ingestBleVehicleData(activePatch, now: t0)
+        XCTAssertTrue(s1.navigation.isActive)
+
+        // 2. Subsequent DriveState without route fields must clear canceled navigation
+        var vdCleared = ProtobufWriter()
+        vdCleared.writeMessage(tag: 5) { ds in
+            ds.writeMessage(tag: 1) { ss in ss.writeEmptyMessage(tag: 5) } // ShiftState.D
+            ds.writeFixed32(tag: 106, value: Float(30.0).bitPattern)
+        }
+        let clearedPatch = try TeslaReadOnlyDecoder.decodeVehicleData(vdCleared.data)
+        XCTAssertTrue(clearedPatch.didDecodeDriveState)
+        XCTAssertNil(clearedPatch.navigation)
+
+        let s2 = fusion.ingestBleVehicleData(clearedPatch, now: t0.addingTimeInterval(0.5))
+        XCTAssertFalse(s2.navigation.isActive)
+    }
+
+    func testResetForLiveVehicleAndChinaGCJ02FusionStability() {
+        let fusion = TelemetryFusionEngine()
+        var sim = TelemetrySnapshot()
+        sim.location = LocationTelemetry(latitude: 37.3346, longitude: -122.0090, headingDeg: 320, isValid: true)
+        sim.navigation = NavigationTelemetry(isActive: true, destinationName: "SF Supercharger", destinationLatitude: 37.77, destinationLongitude: -122.41)
+        _ = fusion.replaceWithSimulatorSnapshot(sim)
+
+        // Switching to real vehicle wipes simulator Cupertino coords & route
+        let reset = fusion.resetForLiveVehicle(bleConnected: true, canConnected: false)
+        XCTAssertFalse(reset.location.isValid)
+        XCTAssertEqual(reset.location.latitude, 0)
+        XCTAssertFalse(reset.navigation.isActive)
+
+        // China GCJ-02 BLE fix stays protected against raw WGS-84 phone GPS oscillation
+        let t0 = Date(timeIntervalSince1970: 4000)
+        var chinaPatch = DecodedVehicleDataPatch()
+        chinaPatch.location = LocationTelemetry(
+            latitude: 31.2285,
+            longitude: 121.4782,
+            headingDeg: 90,
+            isGCJ02Corrected: true,
+            isValid: true,
+            updatedAt: t0
+        )
+        _ = fusion.ingestBleVehicleData(chinaPatch, now: t0)
+        let afterPhone = fusion.ingestPhoneLocation(latitude: 31.2304, longitude: 121.4737, headingDeg: 95, now: t0.addingTimeInterval(1.0))
+        XCTAssertTrue(afterPhone.location.isGCJ02Corrected)
+        XCTAssertEqual(afterPhone.location.latitude, 31.2285, accuracy: 0.0001)
+        XCTAssertEqual(afterPhone.location.longitude, 121.4782, accuracy: 0.0001)
+        XCTAssertEqual(afterPhone.location.headingDeg, 95, accuracy: 0.1)
     }
 
     private func compressRFC1950(_ input: Data) throws -> Data {

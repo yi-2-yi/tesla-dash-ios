@@ -171,14 +171,16 @@ public struct LocationTelemetry: Equatable, Sendable {
     public var headingDeg: Double
     public var isGCJ02Corrected: Bool
     public var locationLabel: String
+    public var isValid: Bool
     public var updatedAt: Date
 
     public init(
-        latitude: Double = 37.3346,
-        longitude: Double = -122.0090,
+        latitude: Double = 0,
+        longitude: Double = 0,
         headingDeg: Double = 0,
         isGCJ02Corrected: Bool = false,
         locationLabel: String = "",
+        isValid: Bool = false,
         updatedAt: Date = .distantPast
     ) {
         self.latitude = latitude
@@ -186,6 +188,7 @@ public struct LocationTelemetry: Equatable, Sendable {
         self.headingDeg = headingDeg
         self.isGCJ02Corrected = isGCJ02Corrected
         self.locationLabel = locationLabel
+        self.isValid = isValid
         self.updatedAt = updatedAt
     }
 }
