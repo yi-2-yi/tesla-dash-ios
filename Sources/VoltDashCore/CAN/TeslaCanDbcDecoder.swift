@@ -213,8 +213,8 @@ public enum TeslaCanDbcDecoder {
             default: patch.autopilotState = .unavailable
             }
 
-            if bsLeft <= 2 { patch.blindSpotLeft = BlindSpotLevel(rawValue: Int(bsLeft)) ?? .none }
-            if bsRight <= 2 { patch.blindSpotRight = BlindSpotLevel(rawValue: Int(bsRight)) ?? .none }
+            if bsLeft <= 2 { patch.blindSpotLeft = BlindSpotLevel(rawValue: Int(bsLeft)) ?? BlindSpotLevel.none }
+            if bsRight <= 2 { patch.blindSpotRight = BlindSpotLevel(rawValue: Int(bsRight)) ?? BlindSpotLevel.none }
             if limitRaw > 0 && limitRaw < 31 {
                 patch.speedLimitKph = Int(limitRaw) * 5
             }
@@ -222,7 +222,7 @@ public enum TeslaCanDbcDecoder {
             switch ldwRaw {
             case 1, 3: patch.laneDepartureWarning = .left
             case 2, 4: patch.laneDepartureWarning = .right
-            default: patch.laneDepartureWarning = .none
+            default: patch.laneDepartureWarning = LaneWarningSide.none
             }
 
         case .steeringAngle:

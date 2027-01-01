@@ -87,63 +87,145 @@ public enum LaneWarningSide: String, Codable, Sendable {
 
 /// Battery & charging telemetry (BLE ChargeState + CAN 0x292 / 0x352 / 0x132).
 public struct BatteryTelemetry: Equatable, Sendable {
-    public var socPercent: Double = 0
-    public var usableSocPercent: Double = 0
-    public var ratedRangeKm: Double = 0
-    public var estRangeKm: Double = 0
-    public var chargeLimitPercent: Int = 80
-    public var isCharging: Bool = false
-    public var isSupercharging: Bool = false
-    public var chargerPowerKw: Double = 0
-    public var minutesToChargeLimit: Int? = nil
-    public var packVoltage: Double? = nil
-    public var packCurrentAmps: Double? = nil
-    public var nominalRemainingKwh: Double? = nil
-    public var fullPackKwh: Double? = nil
+    public var socPercent: Double
+    public var usableSocPercent: Double
+    public var ratedRangeKm: Double
+    public var estRangeKm: Double
+    public var chargeLimitPercent: Int
+    public var isCharging: Bool
+    public var isSupercharging: Bool
+    public var chargerPowerKw: Double
+    public var minutesToChargeLimit: Int?
+    public var packVoltage: Double?
+    public var packCurrentAmps: Double?
+    public var nominalRemainingKwh: Double?
+    public var fullPackKwh: Double?
 
-    public init() {}
+    public init(
+        socPercent: Double = 0,
+        usableSocPercent: Double = 0,
+        ratedRangeKm: Double = 0,
+        estRangeKm: Double = 0,
+        chargeLimitPercent: Int = 80,
+        isCharging: Bool = false,
+        isSupercharging: Bool = false,
+        chargerPowerKw: Double = 0,
+        minutesToChargeLimit: Int? = nil,
+        packVoltage: Double? = nil,
+        packCurrentAmps: Double? = nil,
+        nominalRemainingKwh: Double? = nil,
+        fullPackKwh: Double? = nil
+    ) {
+        self.socPercent = socPercent
+        self.usableSocPercent = usableSocPercent
+        self.ratedRangeKm = ratedRangeKm
+        self.estRangeKm = estRangeKm
+        self.chargeLimitPercent = chargeLimitPercent
+        self.isCharging = isCharging
+        self.isSupercharging = isSupercharging
+        self.chargerPowerKw = chargerPowerKw
+        self.minutesToChargeLimit = minutesToChargeLimit
+        self.packVoltage = packVoltage
+        self.packCurrentAmps = packCurrentAmps
+        self.nominalRemainingKwh = nominalRemainingKwh
+        self.fullPackKwh = fullPackKwh
+    }
 }
 
 /// Active navigation destination synced from Tesla BLE DriveState.
 public struct NavigationTelemetry: Equatable, Sendable {
-    public var isActive: Bool = false
-    public var destinationName: String = ""
-    public var minutesToArrival: Double = 0
-    public var kmToArrival: Double = 0
-    public var trafficDelayMinutes: Double = 0
-    public var arrivalEnergyPercent: Double? = nil
-    public var destinationLatitude: Double? = nil
-    public var destinationLongitude: Double? = nil
+    public var isActive: Bool
+    public var destinationName: String
+    public var minutesToArrival: Double
+    public var kmToArrival: Double
+    public var trafficDelayMinutes: Double
+    public var arrivalEnergyPercent: Double?
+    public var destinationLatitude: Double?
+    public var destinationLongitude: Double?
 
-    public init() {}
+    public init(
+        isActive: Bool = false,
+        destinationName: String = "",
+        minutesToArrival: Double = 0,
+        kmToArrival: Double = 0,
+        trafficDelayMinutes: Double = 0,
+        arrivalEnergyPercent: Double? = nil,
+        destinationLatitude: Double? = nil,
+        destinationLongitude: Double? = nil
+    ) {
+        self.isActive = isActive
+        self.destinationName = destinationName
+        self.minutesToArrival = minutesToArrival
+        self.kmToArrival = kmToArrival
+        self.trafficDelayMinutes = trafficDelayMinutes
+        self.arrivalEnergyPercent = arrivalEnergyPercent
+        self.destinationLatitude = destinationLatitude
+        self.destinationLongitude = destinationLongitude
+    }
 }
 
 /// Vehicle GPS coordinate telemetry (Tesla BLE LocationState or iPhone CoreLocation fallback).
 public struct LocationTelemetry: Equatable, Sendable {
-    public var latitude: Double = 37.3346
-    public var longitude: Double = -122.0090
-    public var headingDeg: Double = 0
-    public var isGCJ02Corrected: Bool = false
-    public var locationLabel: String = ""
-    public var updatedAt: Date = .distantPast
+    public var latitude: Double
+    public var longitude: Double
+    public var headingDeg: Double
+    public var isGCJ02Corrected: Bool
+    public var locationLabel: String
+    public var updatedAt: Date
 
-    public init() {}
+    public init(
+        latitude: Double = 37.3346,
+        longitude: Double = -122.0090,
+        headingDeg: Double = 0,
+        isGCJ02Corrected: Bool = false,
+        locationLabel: String = "",
+        updatedAt: Date = .distantPast
+    ) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.headingDeg = headingDeg
+        self.isGCJ02Corrected = isGCJ02Corrected
+        self.locationLabel = locationLabel
+        self.updatedAt = updatedAt
+    }
 }
 
 /// 4-wheel TPMS pressure readings in Bar (Tesla BLE TirePressureState).
 public struct TirePressureTelemetry: Equatable, Sendable {
-    public var frontLeftBar: Double? = nil
-    public var frontRightBar: Double? = nil
-    public var rearLeftBar: Double? = nil
-    public var rearRightBar: Double? = nil
-    public var warningFL: Bool = false
-    public var warningFR: Bool = false
-    public var warningRL: Bool = false
-    public var warningRR: Bool = false
-    public var recommendedFrontBar: Double = 2.9
-    public var recommendedRearBar: Double = 2.9
+    public var frontLeftBar: Double?
+    public var frontRightBar: Double?
+    public var rearLeftBar: Double?
+    public var rearRightBar: Double?
+    public var warningFL: Bool
+    public var warningFR: Bool
+    public var warningRL: Bool
+    public var warningRR: Bool
+    public var recommendedFrontBar: Double
+    public var recommendedRearBar: Double
 
-    public init() {}
+    public init(
+        frontLeftBar: Double? = nil,
+        frontRightBar: Double? = nil,
+        rearLeftBar: Double? = nil,
+        rearRightBar: Double? = nil,
+        warningFL: Bool = false,
+        warningFR: Bool = false,
+        warningRL: Bool = false,
+        warningRR: Bool = false,
+        recommendedFrontBar: Double = 2.9,
+        recommendedRearBar: Double = 2.9
+    ) {
+        self.frontLeftBar = frontLeftBar
+        self.frontRightBar = frontRightBar
+        self.rearLeftBar = rearLeftBar
+        self.rearRightBar = rearRightBar
+        self.warningFL = warningFL
+        self.warningFR = warningFR
+        self.warningRL = warningRL
+        self.warningRR = warningRR
+        self.recommendedFrontBar = recommendedFrontBar
+        self.recommendedRearBar = recommendedRearBar
+    }
 
     public var hasAnyWarning: Bool {
         warningFL || warningFR || warningRL || warningRR
@@ -152,17 +234,37 @@ public struct TirePressureTelemetry: Equatable, Sendable {
 
 /// Door, trunk, frunk, charge port & lock status (read-only from VCSEC & BLE ClosuresState).
 public struct ClosuresTelemetry: Equatable, Sendable {
-    public var frontLeftDoorOpen: Bool = false
-    public var frontRightDoorOpen: Bool = false
-    public var rearLeftDoorOpen: Bool = false
-    public var rearRightDoorOpen: Bool = false
-    public var frontTrunkOpen: Bool = false
-    public var rearTrunkOpen: Bool = false
-    public var chargePortOpen: Bool = false
-    public var locked: Bool = false
-    public var sentryActive: Bool = false
+    public var frontLeftDoorOpen: Bool
+    public var frontRightDoorOpen: Bool
+    public var rearLeftDoorOpen: Bool
+    public var rearRightDoorOpen: Bool
+    public var frontTrunkOpen: Bool
+    public var rearTrunkOpen: Bool
+    public var chargePortOpen: Bool
+    public var locked: Bool
+    public var sentryActive: Bool
 
-    public init() {}
+    public init(
+        frontLeftDoorOpen: Bool = false,
+        frontRightDoorOpen: Bool = false,
+        rearLeftDoorOpen: Bool = false,
+        rearRightDoorOpen: Bool = false,
+        frontTrunkOpen: Bool = false,
+        rearTrunkOpen: Bool = false,
+        chargePortOpen: Bool = false,
+        locked: Bool = false,
+        sentryActive: Bool = false
+    ) {
+        self.frontLeftDoorOpen = frontLeftDoorOpen
+        self.frontRightDoorOpen = frontRightDoorOpen
+        self.rearLeftDoorOpen = rearLeftDoorOpen
+        self.rearRightDoorOpen = rearRightDoorOpen
+        self.frontTrunkOpen = frontTrunkOpen
+        self.rearTrunkOpen = rearTrunkOpen
+        self.chargePortOpen = chargePortOpen
+        self.locked = locked
+        self.sentryActive = sentryActive
+    }
 
     public var anyDoorOrTrunkOpen: Bool {
         frontLeftDoorOpen || frontRightDoorOpen || rearLeftDoorOpen || rearRightDoorOpen || frontTrunkOpen || rearTrunkOpen
@@ -171,11 +273,15 @@ public struct ClosuresTelemetry: Equatable, Sendable {
 
 /// Read-only media now-playing metadata (display only; zero remote playback controls).
 public struct ReadOnlyMediaInfo: Equatable, Sendable {
-    public var title: String = ""
-    public var artist: String = ""
-    public var isPlaying: Bool = false
+    public var title: String
+    public var artist: String
+    public var isPlaying: Bool
 
-    public init() {}
+    public init(title: String = "", artist: String = "", isPlaying: Bool = false) {
+        self.title = title
+        self.artist = artist
+        self.isPlaying = isPlaying
+    }
 }
 
 /// Speed unit display preference (UI only; never sent to car).
